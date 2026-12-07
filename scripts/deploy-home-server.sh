@@ -26,7 +26,7 @@ ssh "$HOST" "echo ok" >/dev/null
 
 # ---- 1. Pull the released branch -------------------------------------------
 echo "== git pull --ff-only origin main =="
-ssh "$HOST" "cd $APP_DIR && dirty=\$(git status --porcelain) && {
+ssh "$HOST" "cd $APP_DIR && dirty=\$(git status --porcelain --untracked-files=normal) && {
   if [ -n \"\$dirty\" ]; then
     printf '%s\\n' '!! dirty worktree: deploy stopped before pulling main' >&2
     exit 1

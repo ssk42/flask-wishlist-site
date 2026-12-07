@@ -10,15 +10,17 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "deploy-home-server.sh"
 
 
-@pytest.mark.parametrize("state", ["clean", "dirty", "missing", "not-a-repo"])
+@pytest.mark.parametrize("state", ["clean", "dirty", "hidden-untracked", "missing", "not-a-repo"])
 def test_deploy_stops_before_fetch_if_checkout_cannot_be_verified(tmp_path, state):
     remote_home = tmp_path / "remote"
     checkout = remote_home / "home-server" / "flask-app"
     if state != "missing":
         checkout.mkdir(parents=True)
-    if state in ("clean", "dirty"):
+    if state in ("clean", "dirty", "hidden-untracked"):
         subprocess.run(["git", "init", "-q", str(checkout)], check=True)
-    if state == "dirty":
+    if state == "hidden-untracked":
+        subprocess.run(["git", "-C", str(checkout), "config", "status.showUntrackedFiles", "no"], check=True)
+    if state in ("dirty", "hidden-untracked"):
         (checkout / "untracked.txt").write_text("synthetic fixture")
 
     tools = tmp_path / "bin"
@@ -47,5 +49,5 @@ esac
         assert result.returncode != 0
         assert "mock fetch reached" not in result.stderr
         assert "unexpected SSH command" not in result.stderr
-        if state == "dirty":
+        if state in ("dirty", "hidden-untracked"):
             assert "dirty worktree" in result.stderr
