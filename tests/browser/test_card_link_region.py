@@ -1,4 +1,5 @@
 """Browser tests for the clickable card link region (GIV-CLM-022)."""
+import re
 import uuid
 
 import pytest
@@ -63,6 +64,7 @@ def test_card_image_and_title_open_item_link(page, live_server):
 
 
 def _tab_to(page, locator):
+    expect(locator).to_have_count(1)
     for _ in range(80):
         page.keyboard.press("Tab")
         if locator.evaluate("el => el === document.activeElement"):
@@ -128,6 +130,7 @@ def test_card_link_shows_keyboard_focus_and_opens_gift(page, live_server, browse
     popup.close()
 
     # The next action outside of the stretched link is independently reachable.
-    claim = linked_card.get_by_role("button", name="Claim", exact=True)
+    # Icon fonts can add a glyph to the computed name in some browsers.
+    claim = linked_card.get_by_role("button", name=re.compile(r"\bClaim\b"))
     _tab_to(page, claim)
     expect(claim).to_be_focused()
