@@ -26,7 +26,12 @@ ssh "$HOST" "echo ok" >/dev/null
 
 # ---- 1. Pull the released branch -------------------------------------------
 echo "== git pull --ff-only origin main =="
-ssh "$HOST" "cd $APP_DIR && git status --porcelain | grep . && { echo '!! dirty worktree — stop'; exit 1; } || true"
+ssh "$HOST" "cd $APP_DIR && dirty=\$(git status --porcelain) && {
+  if [ -n \"\$dirty\" ]; then
+    printf '%s\\n' '!! dirty worktree: deploy stopped before pulling main' >&2
+    exit 1
+  fi
+}"
 ssh "$HOST" "cd $APP_DIR && git fetch origin && git checkout main && git pull --ff-only origin main"
 
 # ---- 2. Back up the database -----------------------------------------------

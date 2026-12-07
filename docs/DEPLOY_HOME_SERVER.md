@@ -7,6 +7,8 @@ points where you paste output back before anything mutates data.
 **Why by hand:** Claude's shell can reach the internet and the router but not LAN
 peer hosts, so it cannot SSH to `192.168.1.251` itself. Your terminal can.
 
+The deploy requires a readable, clean Wishlist checkout on the host. If the checkout is missing, unreadable, or has local changes, stop before fetching or switching branches and resolve the checkout separately.
+
 ## Facts established so far
 
 | | |
