@@ -9,6 +9,8 @@ peer hosts, so it cannot SSH to `192.168.1.251` itself. Your terminal can.
 
 The deploy requires a readable, clean Wishlist checkout on the host. If the checkout is missing, unreadable, or has local changes, stop before fetching or switching branches and resolve the checkout separately.
 
+The full deploy helper checks a temporary API session via `/api/v1/me` and then revokes it. It does not fetch gift records or log the login response. Set `WISHLIST_API_SMOKE_EMAIL` in the host environment to override the existing smoke account.
+
 ## Facts established so far
 
 | | |

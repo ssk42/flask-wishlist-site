@@ -90,21 +90,56 @@ echo "== smoke: /login returns 200; worker pings =="
 ssh "$HOST" "curl -s -o /dev/null -w 'login:%{http_code}\n' http://localhost:5000/login"
 ssh "$HOST" "docker exec celery_worker celery -A celery_app inspect ping || echo 'worker ping failed'"
 
-echo "== API + surprise-protection smoke (paste output back) =="
+echo "== authenticated API smoke =="
 ssh "$HOST" "bash -s" <<'REMOTE'
+  set -euo pipefail
   set -a; source ~/home-server/.env; set +a
-  CODE=$(curl -s -o /tmp/login.json -w '%{http_code}' \
-    -X POST http://localhost:5000/api/v1/auth/login \
-    -H 'Content-Type: application/json' \
-    -d "{\"email\":\"sthreitz@gmail.com\",\"family_code\":\"${FAMILY_PASSWORD}\"}")
-  echo "login: $CODE"
-  TOKEN=$(python3 -c "import json;print(json.load(open('/tmp/login.json'))['token'])" 2>/dev/null || true)
-  if [ -n "$TOKEN" ]; then
-    curl -s http://localhost:5000/api/v1/items -H "Authorization: Bearer $TOKEN" | head -c 300
-  else
-    echo "no token — check FAMILY_PASSWORD / email"
+  api=http://127.0.0.1:5000/api/v1
+  smoke_email=${WISHLIST_API_SMOKE_EMAIL:-sthreitz@gmail.com}
+
+  # Do not write the login response to disk or put credentials on a command line.
+  token=$(
+    SMOKE_EMAIL="$smoke_email" python3 -c '
+import json, os, sys
+json.dump({"email": os.environ["SMOKE_EMAIL"], "family_code": os.environ["FAMILY_PASSWORD"]}, sys.stdout)
+' | curl -fsS --connect-timeout 5 --max-time 10 -H 'Content-Type: application/json' \
+      --data-binary @- "$api/auth/login" | python3 -c '
+import json, re, sys
+try:
+    token = json.load(sys.stdin)["token"]
+    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~-]{1,2048}", token):
+        raise ValueError()
+except (ValueError, KeyError, TypeError):
+    sys.exit("API login returned no usable token.")
+print(token)
+'
+  )
+  auth_header() { printf 'Authorization: Bearer %s\n' "$token"; }
+
+  # Revoke the temporary token even if the authenticated request fails.
+  logout() {
+    local rc=$? code
+    trap - EXIT HUP INT TERM
+    if ! code=$(auth_header | curl -fsS --connect-timeout 5 --max-time 10 -X POST -H @- \
+      -o /dev/null -w '%{http_code}' "$api/auth/logout") || [[ "$code" != 200 ]]; then
+      echo "API smoke could not revoke its temporary token." >&2
+      if [[ "$rc" == 0 ]]; then rc=1; fi
+    fi
+    exit "$rc"
+  }
+  trap logout EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  # /me verifies authentication without reading any family gift records.
+  code=$(auth_header | curl -fsS --connect-timeout 5 --max-time 10 -H @- \
+    -o /dev/null -w '%{http_code}' "$api/me")
+  if [[ "$code" != 200 ]]; then
+    echo "Authenticated API smoke returned HTTP $code." >&2
+    exit 1
   fi
-  echo
+  echo "Authenticated API: $code"
 REMOTE
 
 echo "== done. If any smoke step failed, check ~/home-server/wishlist-watch.log =="
