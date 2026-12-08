@@ -16,6 +16,8 @@ The item curation boundary manages the lifecycle of a user's wishlist items. It 
 - **My Requests View (`my_requests`)**: A signed-in user's own requested gifts in one place — their non-archived items, newest first, rendered with the standard item card (owner actions available, claim state hidden under surprise protection), linked from the sidebar and mobile tab bar beside My Claims, with a link onward to the Archived view.
 - **Automatic Archiving (`archive_stale_items`)**: A daily sweep (Celery Beat → `archive_stale_items_async`) that archives every non-archived item whose effective request date — the later of `created_at` and `restored_at` — is more than 10 months ago. Restoring an item therefore keeps it active for a fresh 10 months before the sweep can archive it again. Items tied to an event dated today or later are exempt — they are still in play. Each affected owner receives one summary notification linking to their Archived view, where any item can be restored with the existing unarchive action.
 
+- **First gift entry**: The floating Add New Item shortcut is available on the dashboard, but the add form omits it. On a small screen the shortcut can sit beside Save item, and tapping it would reload the form and discard unsaved fields. See OWN-ITEM-022.
+
 ## Decisions & Alternatives
 | Decision | Alternative Considered | Rationale |
 |----------|------------------------|-----------|
