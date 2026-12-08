@@ -139,8 +139,10 @@ its own form instead of following the link. An item with no link renders
 no stretched link and its region stays inert. The dashboard card applies
 the same pattern to its header-and-title region; it contains no
 interactive controls above its footer, so nothing needs lifting there.
-The footer's external-link icon remains as the explicit, focusable path
-to the same URL. This is specified by GIV-CLM-022.
+Keyboard focus on the stretched link outlines the whole linked region.
+Enter opens the item URL in a new tab. The footer's external-link icon
+remains an explicit, focusable path to the same URL. This is specified
+by GIV-CLM-022.
 
 ## Decisions & Alternatives
 | Decision | Alternative Considered | Rationale |
