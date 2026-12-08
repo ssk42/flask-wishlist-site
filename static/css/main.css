@@ -892,6 +892,16 @@ body::after {
     outline-offset: 2px;
 }
 
+/* @spec GIV-CLM-022: outline the linked region, not its empty anchor. */
+.glass-card .stretched-link:focus-visible {
+    outline: none;
+}
+
+.glass-card .stretched-link:focus-visible::after {
+    outline: 2px solid var(--primary-color);
+    outline-offset: -2px;
+}
+
 /* Smooth transitions for theme switching */
 * {
     transition-property: background-color, border-color, color;
