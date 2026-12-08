@@ -77,6 +77,8 @@ Four consequences that change this deploy:
 - The container's `DATABASE_URL` / `FAMILY_PASSWORD` / `REDIS_URL` wiring.
 - The live Alembic revision.
 
+For releases that change only CSS or templates, see the [web-only rollout checklist](DEPLOY_WEB_ONLY.md) before using the full application deploy below.
+
 ## What this deploy changes
 
 1. Adds the `api_v1` blueprint (token-authenticated JSON API) — additive, no web routes change.
