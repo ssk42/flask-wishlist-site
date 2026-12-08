@@ -3,8 +3,7 @@
 from playwright.sync_api import expect
 
 
-# @spec VW-RSP-007
-def test_expand_and_dismiss_sidebar_without_moving_focus(page, live_server, browser_app):
+def _open_dashboard_with_linked_gift(page, live_server, browser_app):
     from models import Item, User, db
 
     with browser_app.app_context():
@@ -24,6 +23,11 @@ def test_expand_and_dismiss_sidebar_without_moving_focus(page, live_server, brow
 
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(live_server + "/")
+
+
+# @spec VW-RSP-007
+def test_expand_and_dismiss_sidebar_without_moving_focus(page, live_server, browser_app):
+    _open_dashboard_with_linked_gift(page, live_server, browser_app)
     page.mouse.move(10, 100)
     sidebar = page.locator(".sidebar")
     link = page.get_by_role("link", name="Visit link for First card link", exact=True)
@@ -42,3 +46,23 @@ def test_expand_and_dismiss_sidebar_without_moving_focus(page, live_server, brow
     page.mouse.move(10, 100)
     expect(sidebar).to_have_css("width", "240px")
     expect(link).to_be_focused()
+
+
+# @spec VW-RSP-007
+def test_escape_still_closes_quick_view(page, live_server, browser_app):
+    _open_dashboard_with_linked_gift(page, live_server, browser_app)
+    quick_view = page.get_by_title("Quick View", exact=True)
+    quick_view.click()
+    dialog = page.locator("#quickViewModal")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text("First card link")
+    expect(dialog).to_be_focused()  # Bootstrap activates its focus trap after the show transition.
+    page.mouse.move(10, 100)
+
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    sidebar = page.locator(".sidebar")
+    expect(page.locator(".sidebar.is-hover-dismissed")).to_have_count(0)
+    page.mouse.move(500, 20)
+    page.mouse.move(10, 100)
+    expect(sidebar).to_have_css("width", "240px")
