@@ -324,7 +324,11 @@ def submit_item():
             db.session.commit()
             _remember_submission(submission_token, new_item.id)
             current_app.logger.info(f'Item created by user_id={current_user.id}: {description[:50]}')
-            flash('Item added to your wishlist!', 'success')
+            # @spec VW-UI-012: keep the saved view even if the new gift may be hidden.
+            success = 'Item added to your wishlist!'
+            if SessionFilterManager().has_saved_visibility_filters():
+                success += ' Filters may hide it here. Find it in My Requests.'
+            flash(success, 'success')
             return redirect(get_items_url_with_filters())
         except Exception as exc:
             current_app.logger.error(f'Failed to create item for user_id={current_user.id}: {str(exc)}', exc_info=True)
