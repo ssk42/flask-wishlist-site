@@ -26,15 +26,12 @@ def _open_dashboard_with_linked_gift(page, live_server, browser_app):
 
 
 # @spec VW-RSP-007
-def test_expand_and_dismiss_sidebar_without_moving_focus(page, live_server, browser_app):
+def test_expand_and_dismiss_sidebar_without_moving_focus(page, live_server, browser_app, tab_to):
     _open_dashboard_with_linked_gift(page, live_server, browser_app)
     page.mouse.move(10, 100)
     sidebar = page.locator(".sidebar")
     link = page.get_by_role("link", name="Visit link for First card link", exact=True)
-    for _ in range(80):
-        page.keyboard.press("Tab")
-        if link.evaluate("(el) => el === document.activeElement"):
-            break
+    tab_to(link)
     expect(link).to_be_focused()
     expect(sidebar).to_have_css("width", "240px")
     gift_left = link.evaluate("(el) => el.parentElement.getBoundingClientRect().left")
