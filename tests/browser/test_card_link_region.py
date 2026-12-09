@@ -63,19 +63,12 @@ def test_card_image_and_title_open_item_link(page, live_server):
     expect(unclaim_button).to_be_visible()
 
 
-def _tab_to(page, locator):
-    expect(locator).to_have_count(1)
-    for _ in range(80):
-        page.keyboard.press("Tab")
-        if locator.evaluate("el => el === document.activeElement"):
-            return
-    pytest.fail("Could not reach the gift card control with Tab")
-
-
 # @spec GIV-CLM-022
 @pytest.mark.parametrize("path,card_prefix", [("/items", "item-card"), ("/", "dashboard-item")])
 @pytest.mark.parametrize("theme", ["light", "dark"])
-def test_card_link_shows_keyboard_focus_and_opens_gift(page, live_server, browser_app, path, card_prefix, theme):
+def test_card_link_shows_keyboard_focus_and_opens_gift(
+    page, live_server, browser_app, path, card_prefix, theme, tab_to
+):
     from models import Item, User, db
 
     link = "https://example.invalid/keyboard-test-gift"
@@ -109,7 +102,7 @@ def test_card_link_shows_keyboard_focus_and_opens_gift(page, live_server, browse
     expect(unlinked_card).to_be_visible()
     expect(unlinked_card.locator(".stretched-link")).to_have_count(0)
 
-    _tab_to(page, gift_link)
+    tab_to(gift_link)
     expect(gift_link).to_be_focused()
     focus = gift_link.evaluate("""el => {
         const overlay = getComputedStyle(el, "::after");
@@ -132,5 +125,5 @@ def test_card_link_shows_keyboard_focus_and_opens_gift(page, live_server, browse
     # The next action outside of the stretched link is independently reachable.
     # Icon fonts can add a glyph to the computed name in some browsers.
     claim = linked_card.get_by_role("button", name=re.compile(r"\bClaim\b"))
-    _tab_to(page, claim)
+    tab_to(claim)
     expect(claim).to_be_focused()
