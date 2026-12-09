@@ -6,7 +6,13 @@ Use this path for an approved main commit whose only runtime changes are reviewe
 
 1. Verify GitHub checks on the exact main commit you intend to serve. Record the current deployed commit, public CSS checksum, and the running web image ID for rollback.
 2. Verify the established Compose project and authenticated host. The build context should be the clean Wishlist checkout on `main`. Confirm that the web container uses baked-in sources, not a bind mount over the files being released.
-3. Diff from the deployed commit to the candidate. Changes to documentation and tests don't affect the serving image. A modified Dockerfile, dependency file, Python file, migration, job, or container startup command is not a presentation-only release. Stop if someone else advances main or if the host checkout isn't clean.
+3. Generate the exact file list and before/after hashes, from a checkout with both commits:
+
+   ```sh
+   python3 scripts/plan-home-server-web-release.py "$DEPLOYED_COMMIT" "$CHECKED_MAIN_COMMIT"
+   ```
+
+   The planner only reads local Git. It allows modifications to existing regular CSS and HTML template files, ignores docs and tests, and refuses additions, deletions, mode changes, and any other diff. It does not verify CI, the remote branch, or the live server. Stop if someone else advances main or if the host checkout isn't clean. A modified Dockerfile, dependency file, Python or JavaScript file, migration, job, or startup command needs the full deploy.
 4. Keep the current running image under an unused rollback tag. Test that the public CSS response still matches the old release.
 
 ## Build, verify, then switch the web service
@@ -17,6 +23,7 @@ A normal cached Compose build may reuse the existing OS and dependency layers. I
 - Verify that the new image preserves every installed layer, with exactly one additional file layer, and that the runtime config is identical. Compare the candidate file hashes to the bytes in the image before switching.
 - In the established Compose project, recreate only `flask_app`, without dependencies or a second build. Wait for health, then check the loopback login status and the asset hashes. Compare the public CSS bytes to the expected checksum when CSS changed. Verify the running image and the unchanged worker, scheduler, database, cache, and tunnel container IDs.
 - Fast-forward the source checkout only after the new image passes its checks. Keep the previous web image available for rollback. A template's source hash should be verified in the serving image; production gift data isn't needed as a smoke-test fixture.
+- If running a reviewed shell helper over SSH, transfer and verify it as a file, then run it with separate stdin. Do not stream it directly into `bash -s`: a nested command can consume the remaining program and leave an apparently successful exit. Require an explicit release marker and independently verify the serving image and file hashes.
 
 If the health, image, or asset check fails after switching, restore the previous image tag and recreate only `flask_app` again. Verify the original login and asset hashes before reporting rollback. Do not rerun a migration or restart Watchtower to fix a presentation-only rollout.
 
