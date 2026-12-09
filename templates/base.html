@@ -27,7 +27,7 @@
     {# @spec GIV-CLM-021: no inline script anywhere; the worker URL is
        passed to the external script as a data attribute. #}
     <script src="{{ url_for('static', filename='js/sw-register.js') }}"
-        data-sw-url="{{ url_for('static', filename='sw.js') }}"></script>
+        data-sw-url="{{ request.script_root }}/wishlist-offline-worker.js"></script>
     <a href="#main-content" class="skip-link">Skip to main content</a>
 
     <div class="app-layout">
