@@ -93,16 +93,20 @@ ssh "$HOST" "docker exec celery_worker celery -A celery_app inspect ping || echo
 echo "== authenticated API smoke =="
 ssh "$HOST" "bash -s" <<'REMOTE'
   set -euo pipefail
-  set -a; source ~/home-server/.env; set +a
   api=http://127.0.0.1:5000/api/v1
-  smoke_email=${WISHLIST_API_SMOKE_EMAIL:-sthreitz@gmail.com}
-
-  # Do not write the login response to disk or put credentials on a command line.
+  # Only the login body encoder needs the credentials. Keep them out of the
+  # curl processes and do not persist the response or use credentials as args.
+  export -n FAMILY_PASSWORD WISHLIST_API_SMOKE_EMAIL
+  unset SMOKE_EMAIL SMOKE_FAMILY_CODE
   token=$(
-    SMOKE_EMAIL="$smoke_email" python3 -c '
+    (
+      source ~/home-server/.env
+      smoke_email=${WISHLIST_API_SMOKE_EMAIL:-sthreitz@gmail.com}
+      SMOKE_EMAIL="$smoke_email" SMOKE_FAMILY_CODE="$FAMILY_PASSWORD" python3 -c '
 import json, os, sys
-json.dump({"email": os.environ["SMOKE_EMAIL"], "family_code": os.environ["FAMILY_PASSWORD"]}, sys.stdout)
-' | curl -fsS --connect-timeout 5 --max-time 10 -H 'Content-Type: application/json' \
+json.dump({"email": os.environ["SMOKE_EMAIL"], "family_code": os.environ["SMOKE_FAMILY_CODE"]}, sys.stdout)
+'
+    ) | curl -fsS --connect-timeout 5 --max-time 10 -H 'Content-Type: application/json' \
       --data-binary @- "$api/auth/login" | python3 -c '
 import json, re, sys
 try:

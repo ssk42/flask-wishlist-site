@@ -36,6 +36,7 @@ def test_deploy_api_smoke_is_private_and_cleans_up(
     work.mkdir(parents=True)
     (work / ".env").write_text(
         f"FAMILY_PASSWORD={shlex.quote(SECRET)}\nWISHLIST_API_SMOKE_EMAIL={shlex.quote(EMAIL)}\n"
+        "UNRELATED_FIXTURE_CONFIG=do-not-export\n"
     )
     tools = tmp_path / "bin"
     tools.mkdir()
@@ -57,6 +58,8 @@ import json
 import os
 import sys
 
+assert not {"FAMILY_PASSWORD", "WISHLIST_API_SMOKE_EMAIL", "SMOKE_FAMILY_CODE",
+            "UNRELATED_FIXTURE_CONFIG"}.intersection(os.environ)
 mode = os.environ["SMOKE_FAULT"]
 args = sys.argv[1:]
 value = sys.stdin.read()
@@ -102,6 +105,7 @@ else:
         "FIXTURE_SECRET": SECRET,
         "FIXTURE_TOKEN": TOKEN,
         "FIXTURE_EMAIL": EMAIL,
+        "FAMILY_PASSWORD": "fixture-value-overridden-by-host-env",
     }
 
     run = subprocess.run(
