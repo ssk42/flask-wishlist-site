@@ -13,6 +13,7 @@ public final class ShareItemViewModel {
     public var isLoading = false
 
     private let client: APIClient
+    @ObservationIgnored private var activePrefill: UUID?
 
     public init(client: APIClient) { self.client = client }
 
@@ -20,24 +21,33 @@ public final class ShareItemViewModel {
     /// still leaves a usable form (the link is filled, user types the rest).
     /// @spec IOS-SHARE-002
     public func prefill(urlString: String) async {
+        let requestID = UUID()
+        activePrefill = requestID
         isLoading = true
         error = nil
         draft.link = urlString
+        defer {
+            if activePrefill == requestID {
+                activePrefill = nil
+                isLoading = false
+            }
+        }
         do {
             let fetched = try await client.fetchMetadata(url: urlString)
-            if let description = fetched.description, !description.isEmpty {
+            guard activePrefill == requestID, draft.link == urlString, !Task.isCancelled else { return }
+            // The field binding stores even a deliberate empty string, unlike an untouched nil.
+            if draft.description == nil, let description = fetched.description, !description.isEmpty {
                 draft.description = description
             }
-            draft.price = fetched.price
-            draft.imageURL = fetched.imageURL
-            draft.link = urlString      // always the shared URL, not the server's echo
+            if draft.price == nil { draft.price = fetched.price }
+            if draft.imageURL == nil { draft.imageURL = fetched.imageURL }
         } catch APIError.unauthorized {
+            guard activePrefill == requestID, draft.link == urlString, !Task.isCancelled else { return }
             needsLogin = true
             error = "Open the Wishlist app and log in first."
         } catch {
             // Metadata is a convenience, not a requirement — stay silent.
         }
-        isLoading = false
     }
 
     /// @spec IOS-SHARE-003
