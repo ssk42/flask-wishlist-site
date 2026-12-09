@@ -61,11 +61,9 @@ def test_offline_navigation_serves_public_fallback_not_cached_wishlist(browser, 
         scopes = page.evaluate("async () => (await navigator.serviceWorker.getRegistrations()).map(r => r.scope)")
         assert f"{live_server}/" in scopes, scopes
         page.wait_for_function(
-            "async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated'",
+            "() => navigator.serviceWorker.controller?.scriptURL.endsWith('/wishlist-offline-worker.js')",
             timeout=15000,
         )
-        page.goto(f"{live_server}/login?pwa-activated=1")
-        page.wait_for_function("() => Boolean(navigator.serviceWorker.controller)", timeout=15000)
         page.get_by_label("Your name").fill("Offline fixture viewer")
         page.get_by_role("button", name="Log in").click()
         page.goto(f"{live_server}/items")
@@ -92,5 +90,38 @@ def test_offline_navigation_serves_public_fallback_not_cached_wishlist(browser, 
         page.get_by_role("link", name="Try again").click()
         expect(page).to_have_url(f"{live_server}/items")
         expect(page.get_by_text("Private fixture gift", exact=True)).to_be_visible()
+    finally:
+        context.close()
+
+
+def test_existing_static_only_worker_cannot_supply_the_new_offline_page(browser, disconnectable_server):
+    live_server, disconnected = disconnectable_server
+    context = browser.new_context(service_workers="allow")
+    context.route("https://**/*", lambda route: route.abort())
+    registration_script = f"{live_server}/static/js/sw-register.js"
+    context.route(registration_script, lambda route: route.abort())
+    try:
+        page = context.new_page()
+        page.goto(f"{live_server}/login")
+        page.evaluate("() => navigator.serviceWorker.register('/static/sw.js').then(registration => registration.scope)")
+        page.wait_for_function(
+            """async () => (await navigator.serviceWorker.getRegistrations())
+                .some(r => r.scope.endsWith('/static/') && r.active?.state === 'activated')""",
+            timeout=15000,
+        )
+        page.evaluate("""async () => {
+            const legacy = await caches.open('wishlist-v1');
+            await legacy.put('/static/offline.html', new Response('Legacy static worker fixture'));
+        }""")
+        context.unroute(registration_script)
+        page.goto(f"{live_server}/login?activate-root=1")
+        page.wait_for_function(
+            "() => navigator.serviceWorker.controller?.scriptURL.endsWith('/wishlist-offline-worker.js')",
+            timeout=15000,
+        )
+        disconnected.set()
+        page.goto(f"{live_server}/items", wait_until="domcontentloaded")
+        expect(page.get_by_role("heading", name="You are offline")).to_be_visible()
+        expect(page.get_by_text("Legacy static worker fixture")).to_have_count(0)
     finally:
         context.close()

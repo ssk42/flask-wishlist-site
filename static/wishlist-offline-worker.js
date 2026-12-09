@@ -15,6 +15,12 @@ self.addEventListener('install', (event) => {
     );
 });
 
+self.addEventListener('activate', (event) => {
+    // Once the offline assets are installed, the open page can use them
+    // as well. Later versions still follow normal worker activation timing.
+    event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener('fetch', (event) => {
     const request = event.request;
     const url = new URL(request.url);
