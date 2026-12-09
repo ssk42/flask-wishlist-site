@@ -1225,7 +1225,7 @@ body::after {
     transition: width 0.3s ease;
 }
 
-.sidebar:hover {
+.sidebar:hover:not(.is-hover-dismissed) {
     width: var(--sidebar-expanded);
 }
 
@@ -1252,7 +1252,7 @@ body::after {
     transition: opacity 0.2s ease;
 }
 
-.sidebar:hover .sidebar-brand-text {
+.sidebar:hover:not(.is-hover-dismissed) .sidebar-brand-text {
     opacity: 1;
 }
 
@@ -1300,7 +1300,7 @@ body::after {
     transition: opacity 0.2s ease;
 }
 
-.sidebar:hover .sidebar-link-text {
+.sidebar:hover:not(.is-hover-dismissed) .sidebar-link-text {
     opacity: 1;
 }
 

@@ -6,3 +6,5 @@
 - [x] **VW-RSP-004**: When the viewport is at most 768px wide, the system shall position the floating action button above the mobile tab bar including the device safe-area inset, and shall give page content bottom clearance at least equal to the tab bar's height, so the final card's actions are never covered.
 - [x] **VW-RSP-005**: When the viewport is at most 768px wide, the system shall present item-card action controls with a tap target at least 44px tall, uniformly across claim states.
 - [x] **VW-RSP-006**: When the items feed is rendered at a viewport at most 768px wide, the system shall render item cards without backdrop-filter compositing and shall load card images lazily with asynchronous decoding, so the page's compositing and image-decode load stays within what a mobile browser's renderer process can sustain.
+
+- [x] **VW-RSP-007**: While the desktop sidebar is expanded on pointer hover and no dialog is open, when Escape is pressed, the system shall collapse the sidebar without moving keyboard focus and shall allow it to expand again after the pointer leaves and re-enters.

@@ -68,3 +68,20 @@ document.addEventListener('error', function (event) {
         img.src = img.dataset.fallbackSrc;
     }
 }, true);
+
+// @spec VW-RSP-007: let Escape dismiss the desktop hover overlay without moving focus.
+(function () {
+    var sidebar = document.querySelector('.sidebar');
+    if (!sidebar) {
+        return;
+    }
+    sidebar.addEventListener('pointerleave', function () {
+        sidebar.classList.remove('is-hover-dismissed');
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && !event.defaultPrevented &&
+            sidebar.matches(':hover') && !document.querySelector('.modal.show, dialog[open]')) {
+            sidebar.classList.add('is-hover-dismissed');
+        }
+    });
+}());

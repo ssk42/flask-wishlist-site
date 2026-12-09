@@ -198,6 +198,22 @@ def live_server(browser_app):
         thread.join(timeout=5)
 
 
+@pytest.fixture
+def tab_to(page, browser_name):
+    """Navigate by keyboard, including macOS WebKit's link-navigation shortcut."""
+    def focus(locator):
+        assert locator.count() == 1
+        keys = ("Tab", "Alt+Tab") if browser_name == "webkit" and sys.platform == "darwin" else ("Tab",)
+        for key in keys:
+            for _ in range(80):
+                page.keyboard.press(key)
+                if locator.evaluate("el => el === document.activeElement"):
+                    return
+        pytest.fail(f"Could not reach {locator} by {' or '.join(keys)}")
+
+    return focus
+
+
 @pytest.fixture(autouse=True)
 def _clean_browser_database(browser_app, request):
     """Clean database after browser tests."""
