@@ -43,7 +43,7 @@ sentry-sdk[flask]==2.75.0
 Flask-Limiter==4.1.1
 Flask-Caching==2.5.1
 celery==5.7.0
-redis>=8.1.0
+redis>=8.2.0
 aiohttp==3.14.5
 aiofiles==25.1.0
 pytest-asyncio==1.5.0
