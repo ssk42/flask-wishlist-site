@@ -33,11 +33,11 @@ def test_saved_gift_can_be_found_through_requests_when_a_search_hides_it(
         page.get_by_role("button", name="Save item").tap()
 
         expect(page).to_have_url(re.compile(r"/items\?.*q=not-matching"))
-        expect(page.get_by_role("alert").filter(has_text="Item added to your wishlist!")).to_contain_text(
-            "Filters may hide it here. Find it in My Requests."
-        )
+        alert = page.get_by_role("alert").filter(has_text="Item added to your wishlist!")
+        expect(alert).to_contain_text("Filters may hide it here.")
         expect(page.get_by_text("A gift that is saved", exact=True)).to_have_count(0)
-        page.locator(".mobile-tabs").get_by_role("link", name=re.compile(r"\bRequests\b")).tap()
+        alert.get_by_role("link", name="Find it in My Requests").tap()
+        expect(page).to_have_url(re.compile(r"/my-requests$"))
         expect(page.get_by_text("A gift that is saved", exact=True)).to_be_visible()
     finally:
         context.close()
