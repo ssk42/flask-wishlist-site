@@ -1,6 +1,6 @@
 # Wishlist home server: web-only releases
 
-Use this path for an approved main commit whose only runtime changes are reviewed CSS or Jinja templates. The normal [home-server deploy](DEPLOY_HOME_SERVER.md) covers app code, Python or OS dependencies, migrations, worker changes, and configuration. Don't use an image derivative to ship those changes.
+Use this path for an approved main commit whose only runtime changes are reviewed CSS or Jinja templates, or the explicitly reviewed sidebar asset pair below. The normal [home-server deploy](DEPLOY_HOME_SERVER.md) covers app code, Python or OS dependencies, migrations, worker changes, and configuration. Don't use an image derivative to ship those changes.
 
 ## Before the rollout
 
@@ -12,8 +12,18 @@ Use this path for an approved main commit whose only runtime changes are reviewe
    python3 scripts/plan-home-server-web-release.py "$DEPLOYED_COMMIT" "$CHECKED_MAIN_COMMIT"
    ```
 
-   The planner only reads local Git. It allows modifications to existing regular CSS and HTML template files, ignores docs and tests, and refuses additions, deletions, mode changes, and any other diff. It does not verify CI, the remote branch, or the live server. Stop if someone else advances main or if the host checkout isn't clean. A modified Dockerfile, dependency file, Python or JavaScript file, migration, job, or startup command needs the full deploy.
+   The planner only reads local Git. It allows modifications to existing regular CSS and HTML template files, ignores docs and tests, and refuses additions, deletions, mode changes, and any other diff. It does not verify CI, the remote branch, or the live server. Stop if someone else advances main or if the host checkout isn't clean. A modified Dockerfile, dependency file, Python file, migration, job, or startup command needs the full deploy. Other JavaScript changes do too, except for the dedicated check below.
 4. Keep the current running image under an unused rollback tag. Test that the public CSS response still matches the old release.
+
+## Paired sidebar asset release
+
+For a reviewed sidebar-only commit that changes both `static/css/main.css` and `static/js/app-behaviors.js`, use the exact two-file plan:
+
+```sh
+python3 scripts/plan-home-server-web-release.py "$DEPLOYED_COMMIT" "$CHECKED_MAIN_COMMIT" --with-sidebar-behavior
+```
+
+The opt-in rejects any third serving file and rejects partial releases. Verify both original and new public asset hashes, keep both paths together in one release, and confirm directories and runtime configuration retain their previous permissions. Any other browser script or a mixture with Jinja files requires the normal full deploy.
 
 ## Build, verify, then switch the web service
 

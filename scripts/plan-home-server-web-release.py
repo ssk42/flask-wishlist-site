@@ -12,6 +12,7 @@ import subprocess
 
 
 CSS = "static/css/main.css"
+SIDEBAR_JS = "static/js/app-behaviors.js"
 TEMPLATE = re.compile(r"templates/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+[.]html")
 
 
@@ -36,7 +37,7 @@ def blob_hash(repo, commit, file):
     return hashlib.sha256(git(repo, "cat-file", "blob", fields[2].decode("ascii"))).hexdigest()
 
 
-def release_plan(repo, base, candidate):
+def release_plan(repo, base, candidate, with_sidebar_behavior=False):
     for revision in (base, candidate):
         if re.fullmatch(r"[a-f0-9]{40}", revision) is None:
             raise UnsafeRelease("provide full lowercase commit hashes, not branch names")
@@ -64,7 +65,8 @@ def release_plan(repo, base, candidate):
         file = name.decode("utf-8", errors="surrogateescape")
         if file.startswith(("docs/", "tests/")):
             continue
-        if file != CSS and TEMPLATE.fullmatch(file) is None:
+        sidebar_script = with_sidebar_behavior and file == SIDEBAR_JS
+        if file != CSS and not sidebar_script and TEMPLATE.fullmatch(file) is None:
             raise UnsafeRelease(f"not a presentation-only file: {file!r}")
         if status != b"M":
             raise UnsafeRelease(f"only modifications to existing presentation files are supported: {file}")
@@ -73,6 +75,8 @@ def release_plan(repo, base, candidate):
         if before == after:
             raise UnsafeRelease(f"unsupported mode-only change: {file}")
         files.append({"path": file, "before_sha256": before, "after_sha256": after})
+    if with_sidebar_behavior and {entry["path"] for entry in files} != {CSS, SIDEBAR_JS}:
+        raise UnsafeRelease("a sidebar release must contain only the matched CSS and browser behavior assets")
     if not files:
         raise UnsafeRelease("no changed presentation files")
     return {"base": base, "candidate": candidate, "files": sorted(files, key=lambda x: x["path"])}
@@ -83,9 +87,11 @@ def main():
     parser.add_argument("base", help="verified currently deployed commit")
     parser.add_argument("candidate", help="reviewed target commit")
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="path to the Wishlist Git checkout")
+    parser.add_argument("--with-sidebar-behavior", action="store_true",
+                        help="require the exact sidebar CSS and app-behaviors.js pair")
     args = parser.parse_args()
     try:
-        plan = release_plan(args.repo, args.base, args.candidate)
+        plan = release_plan(args.repo, args.base, args.candidate, args.with_sidebar_behavior)
     except UnsafeRelease as exc:
         parser.exit(1, f"No web-only release plan: {exc}\n")
     except subprocess.CalledProcessError:

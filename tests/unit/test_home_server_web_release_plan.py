@@ -11,6 +11,7 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "plan-home-server-web-release.py"
 CSS = "static/css/main.css"
 TEMPLATE = "templates/partials/_flash_messages.html"
+SIDEBAR_JS = "static/js/app-behaviors.js"
 
 
 def git(repo, *args):
@@ -29,9 +30,9 @@ def commit(repo):
     return git(repo, "rev-parse", "HEAD")
 
 
-def plan(repo, base, candidate):
+def plan(repo, base, candidate, *options):
     return subprocess.run(
-        [sys.executable, str(SCRIPT), base, candidate, "--repo", str(repo)],
+        [sys.executable, str(SCRIPT), base, candidate, "--repo", str(repo), *options],
         capture_output=True,
         text=True,
         timeout=10,
@@ -132,3 +133,39 @@ def test_docs_only_is_not_a_web_release(web_repo):
     assert result.returncode != 0
     assert "no changed presentation files" in result.stderr
     assert not result.stdout
+
+
+
+def test_sidebar_exception_is_explicit_and_limits_the_release_to_two_assets(web_repo):
+    repo, _ = web_repo
+    write(repo, SIDEBAR_JS, b"old sidebar behavior")
+    base = commit(repo)
+    write(repo, CSS, b"new sidebar styles")
+    write(repo, SIDEBAR_JS, b"new sidebar behavior")
+    candidate = commit(repo)
+
+    ordinary = plan(repo, base, candidate)
+    assert ordinary.returncode != 0
+    explicit = plan(repo, base, candidate, "--with-sidebar-behavior")
+    assert explicit.returncode == 0, explicit.stderr
+    assert [file["path"] for file in json.loads(explicit.stdout)["files"]] == [CSS, SIDEBAR_JS]
+
+
+@pytest.mark.parametrize("extras,include_css", [
+    ([], False),
+    ([TEMPLATE], True),
+    (["static/js/item-form.js"], True),
+    (["services/item_service.py"], True),
+])
+def test_sidebar_exception_still_rejects_partial_or_wider_releases(web_repo, extras, include_css):
+    repo, _ = web_repo
+    write(repo, SIDEBAR_JS, b"old sidebar behavior")
+    base = commit(repo)
+    write(repo, SIDEBAR_JS, b"new sidebar behavior")
+    if include_css:
+        write(repo, CSS, b"new sidebar styles")
+    for file in extras:
+        write(repo, file, b"out of scope")
+    refusal = plan(repo, base, commit(repo), "--with-sidebar-behavior")
+    assert refusal.returncode != 0
+    assert not refusal.stdout
