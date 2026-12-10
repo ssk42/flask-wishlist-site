@@ -85,3 +85,46 @@ document.addEventListener('error', function (event) {
         }
     });
 }());
+
+// A dialog can reopen for another gift before the earlier request completes.
+// Remove old actions immediately, and let only the latest response populate it.
+(function () {
+    var requests = new WeakMap();
+
+    function giftDialogTarget(event) {
+        var target = event.detail.target;
+        return target instanceof HTMLElement && target.hasAttribute('data-gift-dialog-content') ? target : null;
+    }
+
+    function renderState(target, templateId) {
+        var template = document.getElementById(templateId);
+        target.replaceChildren(template.content.cloneNode(true));
+    }
+
+    document.addEventListener('htmx:beforeRequest', function (event) {
+        var target = giftDialogTarget(event);
+        if (target) {
+            requests.set(target, event.detail.xhr);
+            renderState(target, 'gift-dialog-loading');
+        }
+    });
+
+    document.addEventListener('htmx:beforeSwap', function (event) {
+        var target = giftDialogTarget(event);
+        if (target && requests.get(target) !== event.detail.xhr) {
+            event.preventDefault();
+        }
+    });
+
+    document.addEventListener('htmx:afterRequest', function (event) {
+        var target = giftDialogTarget(event);
+        if (!target || requests.get(target) !== event.detail.xhr) {
+            return;
+        }
+        requests.delete(target);
+        // HTMX 1.9 does not set failed on a network error; XHR reports status 0.
+        if (event.detail.failed || event.detail.xhr.status === 0) {
+            renderState(target, 'gift-dialog-error');
+        }
+    });
+}());

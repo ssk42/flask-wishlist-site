@@ -66,16 +66,27 @@
     <script src="{{ url_for('static', filename='js/sparkline.js') }}"></script>
     <script src="{{ url_for('static', filename='js/celebrations.js') }}"></script>
 
+    {% macro gift_dialog_loading() -%}
+    <div class="modal-body text-center p-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+    {%- endmacro %}
+    <template id="gift-dialog-loading">{{ gift_dialog_loading() }}</template>
+    <template id="gift-dialog-error">
+        <div class="modal-body">
+            <p role="alert">Couldn’t load this gift. Close the dialog and try again.</p>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+        </div>
+    </template>
+
     <!-- Quick View Modal Container -->
     <div class="modal fade" id="quickViewModal" tabindex="-1" aria-hidden="true" aria-label="Gift quick view" style="z-index: 11000 !important;">
         <div class="modal-dialog modal-dialog-centered modal-lg" style="pointer-events: auto;">
-            <div class="modal-content border-0 overflow-hidden" id="quick-view-content"
+            <div class="modal-content border-0 overflow-hidden" id="quick-view-content" data-gift-dialog-content
                 style="background-color: var(--surface-color); pointer-events: auto;">
-                <div class="modal-body text-center p-5">
-                    <div class="spinner-border text-primary" role="status">
-                        <span class="visually-hidden">Loading...</span>
-                    </div>
-                </div>
+                {{ gift_dialog_loading() }}
             </div>
         </div>
     </div>
@@ -83,13 +94,9 @@
     <!-- Split Gift Modal Container -->
     <div class="modal fade" id="splitModal" tabindex="-1" aria-hidden="true" aria-label="Split gift" style="z-index: 11000 !important;">
         <div class="modal-dialog modal-dialog-centered" style="pointer-events: auto;">
-            <div class="modal-content" id="split-modal-content"
+            <div class="modal-content" id="split-modal-content" data-gift-dialog-content
                 style="background-color: var(--surface-color); pointer-events: auto;">
-                <div class="modal-body text-center p-5">
-                    <div class="spinner-border text-primary" role="status">
-                        <span class="visually-hidden">Loading...</span>
-                    </div>
-                </div>
+                {{ gift_dialog_loading() }}
             </div>
         </div>
     </div>

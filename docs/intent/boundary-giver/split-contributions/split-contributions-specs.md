@@ -9,3 +9,4 @@
 - [x] **GIV-SPL-007**: While a user attempts to complete a split, IF they are not the organizer, THEN the system shall reject the request and display an error message.
 - [x] **GIV-SPL-008**: While an item's split state is accessed, THEN the system shall compute and expose the `total_pledged`, `remaining_amount`, and a `split_progress` percentage bounded at 100%.
 - [x] **GIV-SPL-009**: While the Split gift dialog is open, the system shall expose a stable accessible dialog name before and after the gift content loads.
+- [x] **GIV-SPL-010**: When the Split gift dialog opens for another gift, the system shall clear the previous gift’s details and actions before loading, ignore earlier responses, and offer a way to close the dialog if the current request fails.

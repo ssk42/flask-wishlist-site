@@ -1,5 +1,7 @@
 """Gift dialogs have accessible names before and after their contents load."""
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -34,7 +36,9 @@ def test_gift_dialog_named_during_and_after_loading(
     expect(page).to_have_url(live_server + path)
 
     pending = []
-    partial_url = f"{live_server}/items/{item_id}/{endpoint}"
+    partial_url = re.compile(
+        rf"^{re.escape(live_server)}/items/{item_id}/{endpoint}(?:\?.*)?$"
+    )
     page.route(partial_url, lambda route: pending.append(route))
     card = page.locator(f"#{card_prefix}-{item_id}")
     trigger = card.locator(f'button[data-bs-target="#{modal_id}"]')
