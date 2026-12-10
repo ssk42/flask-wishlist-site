@@ -85,3 +85,63 @@ document.addEventListener('error', function (event) {
         }
     });
 }());
+
+// Quick View's claim buttons target the current page's card. On a confirmed
+// update close the dialog and focus the replacement card's trigger.
+document.addEventListener('DOMContentLoaded', function () {
+    var modal = document.getElementById('quickViewModal');
+    if (!modal) {
+        return;
+    }
+    var openCount = 0;
+    var origin = new WeakMap();
+
+    modal.addEventListener('show.bs.modal', function () {
+        openCount += 1;
+    });
+
+    function quickViewAction(event) {
+        var button = event.detail.elt;
+        return button instanceof HTMLElement && button.hasAttribute('data-quick-view-action') ? button : null;
+    }
+
+    function didUpdate(event) {
+        return event.detail.xhr.getResponseHeader('X-Wishlist-Quick-View-Result') === 'updated';
+    }
+
+    document.addEventListener('htmx:beforeRequest', function (event) {
+        if (quickViewAction(event)) {
+            origin.set(event.detail.xhr, openCount);
+        }
+    });
+
+    document.addEventListener('htmx:beforeSwap', function (event) {
+        // A sign-in redirect or a server error is not a replacement card.
+        if (origin.has(event.detail.xhr) && !didUpdate(event)) {
+            event.detail.shouldSwap = false;
+        }
+    });
+
+    document.addEventListener('htmx:afterRequest', function (event) {
+        var button = quickViewAction(event);
+        if (!button || origin.get(event.detail.xhr) !== openCount || !modal.classList.contains('show')) {
+            return;
+        }
+        if (!didUpdate(event)) {
+            var message = modal.querySelector('[data-quick-view-error]');
+            if (message) {
+                message.hidden = false;
+            }
+            return;
+        }
+        var replacement = document.getElementById(button.getAttribute('hx-target').slice(1));
+        var trigger = replacement && replacement.querySelector('[data-bs-target="#quickViewModal"]');
+        var instance = window.bootstrap.Modal.getInstance(modal);
+        if (instance) {
+            if (trigger) {
+                modal.addEventListener('hidden.bs.modal', function () { trigger.focus(); }, { once: true });
+            }
+            instance.hide();
+        }
+    });
+});

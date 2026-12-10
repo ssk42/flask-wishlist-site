@@ -89,8 +89,22 @@ def _item_card_response(item, message, category):
         flash(message, category)
         card_html = render_template('partials/_dashboard_item_card.html', item=item)
         flash_html = render_template('partials/_flash_messages.html')
-        return card_html + flash_html
-    return render_template('partials/_item_card.html', item=item, default_image_url=DEFAULT_IMAGE_URL)
+        html = card_html + flash_html
+    else:
+        html = render_template('partials/_item_card.html', item=item, default_image_url=DEFAULT_IMAGE_URL)
+    if request.args.get('source') == 'quick-view':
+        return html, 200, {'X-Wishlist-Quick-View-Result': 'updated'}
+    return html
+
+
+def _item_action_error(message, category):
+    flash(message, category)
+    destination = get_items_url_with_filters()
+    if request.headers.get('HX-Request') and request.args.get('source') == 'quick-view':
+        if request.args.get('context') == 'dashboard':
+            destination = url_for('dashboard.index')
+        return '', 200, {'HX-Redirect': destination}
+    return redirect(destination)
 
 
 def _parse_contribution_amount():
@@ -440,14 +454,12 @@ def claim_item(item_id):
     """Claim an item for purchase."""
     item = _get_item_or_404(item_id)
     if item.archived_at is not None:
-        flash('This item is archived.', 'warning')
-        return redirect(get_items_url_with_filters())
+        return _item_action_error('This item is archived.', 'warning')
 
     try:
         item_service.claim_item(item, current_user.id)
     except ItemActionError as err:
-        flash(err.message, 'warning')
-        return redirect(get_items_url_with_filters())
+        return _item_action_error(err.message, 'warning')
 
     # For htmx requests, return the updated item card
     if request.headers.get('HX-Request'):
@@ -464,14 +476,12 @@ def unclaim_item(item_id):
     """Unclaim an item back to Available status."""
     item = _get_item_or_404(item_id)
     if item.archived_at is not None:
-        flash('This item is archived.', 'warning')
-        return redirect(get_items_url_with_filters())
+        return _item_action_error('This item is archived.', 'warning')
 
     try:
         item_service.unclaim_item(item, current_user.id)
     except ItemActionError:
-        flash('You cannot unclaim this item.', 'danger')
-        return redirect(get_items_url_with_filters())
+        return _item_action_error('You cannot unclaim this item.', 'danger')
 
     if request.headers.get('HX-Request'):
         return _item_card_response(item, f'You have unclaimed "{item.description}".', 'info')
@@ -487,7 +497,8 @@ def get_item_modal(item_id):
     item = db.session.get(Item, item_id)
     if item is None:
         return 'Item not found', 404
-    return render_template('partials/_item_quick_view.html', item=item)
+    modal_context = 'items' if request.args.get('context') == 'items' else 'dashboard'
+    return render_template('partials/_item_quick_view.html', item=item, modal_context=modal_context)
 
 
 @bp.route('/items/<int:item_id>/split-modal')
