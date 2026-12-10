@@ -223,12 +223,11 @@ class TestUpdateStalePrices:
             db.session.add(item)
             db.session.commit()
 
-            with patch('asyncio.run') as mock_asyncio_run:
-                # Mock returns dict of url -> price
-                mock_asyncio_run.return_value = {"https://example.com/product": 19.99}
-
+            with patch('services.price_async.fetch_prices_batch',
+                       return_value={item.link: 19.99}) as fetch:
                 stats = update_stale_prices(app, db, Item)
 
+                fetch.assert_awaited_once_with([item.link])
                 assert stats['items_processed'] == 1
                 assert stats['prices_updated'] == 1
 
@@ -250,12 +249,11 @@ class TestUpdateStalePrices:
             db.session.add(item)
             db.session.commit()
 
-            with patch('asyncio.run') as mock_asyncio_run:
-                mock_asyncio_run.side_effect = lambda coro: (coro.close(), {})[1]
+            with patch('services.price_async.fetch_prices_batch', return_value={}) as fetch:
                 stats = update_stale_prices(app, db, Item)
 
                 assert stats['items_processed'] == 0
-                mock_asyncio_run.assert_not_called()
+                fetch.assert_not_called()
 
     def test_update_stale_prices_handles_null_date(self, app, item_owner):
         # @spec AUTO-PRC-006
@@ -273,9 +271,7 @@ class TestUpdateStalePrices:
             db.session.add(item)
             db.session.commit()
 
-            with patch('asyncio.run') as mock_asyncio_run:
-                mock_asyncio_run.side_effect = lambda coro: (coro.close(), {"https://example.com/product": 29.99})[1]
-
+            with patch('services.price_async.fetch_prices_batch', return_value={item.link: 29.99}):
                 stats = update_stale_prices(app, db, Item)
 
                 assert stats['items_processed'] == 1
@@ -297,14 +293,8 @@ class TestUpdateStalePrices:
             db.session.add(item)
             db.session.commit()
 
-            with patch('asyncio.run') as mock_asyncio_run:
-                # The URL is in the item set but ABSENT from results → it failed.
-                # Close the discarded coroutine so pytest doesn't warn about it.
-                def run_and_close(coro):
-                    coro.close()
-                    return {}
-                mock_asyncio_run.side_effect = run_and_close
-
+            # The URL is in the item set but absent from results: it failed.
+            with patch('services.price_async.fetch_prices_batch', return_value={}):
                 stats = update_stale_prices(app, db, Item)
 
             assert stats['errors'] == 1
@@ -336,13 +326,7 @@ class TestUpdateStalePrices:
             db.session.add(item)
             db.session.commit()
 
-            with patch('asyncio.run') as mock_asyncio_run:
-                # Mock raises exception after closing coroutine
-                def mock_run(coro):
-                    coro.close()
-                    raise Exception("Batch fetch error")
-                mock_asyncio_run.side_effect = mock_run
-
+            with patch('services.price_async.fetch_prices_batch', side_effect=RuntimeError("Batch fetch error")):
                 stats = update_stale_prices(app, db, Item)
 
                 # When batch fetch fails entirely, all items are marked as errors
@@ -366,12 +350,11 @@ class TestUpdateStalePrices:
             db.session.commit()
             now = datetime.datetime.now(datetime.timezone.utc)
 
-            with patch('asyncio.run') as mock_asyncio_run:
-                # Fetch completes but returns no price for the URL
-                mock_asyncio_run.return_value = {"https://example.com/product": None}
+            # Fetch completes but returns no price for the URL.
+            with patch('services.price_async.fetch_prices_batch', return_value={item.link: None}):
                 update_stale_prices(app, db, Item)
 
-                item = db.session.get(Item, item.id)
+                db.session.refresh(item)
                 assert item.price_updated_at is not None
                 # SQLite round-trips naive datetimes; compare on naive clocks
                 age = now.replace(tzinfo=None) - item.price_updated_at
