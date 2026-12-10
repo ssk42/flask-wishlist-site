@@ -1,30 +1,36 @@
 """Quick View claim actions work on both pages with the production CSP."""
 
 from threading import Thread
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import expect
 from werkzeug.serving import make_server
+from werkzeug.wrappers import Response
 
 from config import ProductionConfig
 
 
 @pytest.fixture
 def csp_wishlist_server(live_server, browser_app):
+    failing_posts = set()
+
     def with_production_csp(environ, start_response):
         def start(status, headers, exc_info=None):
             headers = [(key, value) for key, value in headers if key.lower() != "content-security-policy"]
             headers.append(("Content-Security-Policy", ProductionConfig.SECURITY_HEADERS["Content-Security-Policy"]))
             return start_response(status, headers, exc_info)
 
+        if environ["REQUEST_METHOD"] == "POST" and environ["PATH_INFO"] in failing_posts:
+            return Response("Test service unavailable", status=503)(environ, start)
         return browser_app(environ, start)
 
     server = make_server("127.0.0.1", 0, with_production_csp, threaded=True)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield f"http://127.0.0.1:{server.server_port}"
+        yield SimpleNamespace(origin=f"http://127.0.0.1:{server.server_port}", failing_posts=failing_posts)
     finally:
         server.shutdown()
         server.server_close()
@@ -54,7 +60,7 @@ def test_quick_view_action_updates_the_current_card_and_closes(
         db.session.commit()
         item_id = item.id
 
-    origin = csp_wishlist_server
+    origin = csp_wishlist_server.origin
     page.goto(f"{origin}/login?next={path}")
     name = page.get_by_label("Your name")
     name.fill("CSP gift viewer")
@@ -67,10 +73,7 @@ def test_quick_view_action_updates_the_current_card_and_closes(
     button = dialog.get_by_text(f"{action.capitalize()} This Item", exact=True)
     expect(button).to_be_visible()
     if server_failure:
-        page.route(
-            f"**/{action}_item/{item_id}?*",
-            lambda route: route.fulfill(status=503, content_type="text/plain", body="Unavailable"),
-        )
+        csp_wishlist_server.failing_posts.add(f"/{action}_item/{item_id}")
     with page.expect_response(
         lambda response: urlsplit(response.url).path == f"/{action}_item/{item_id}"
         and response.request.method == "POST",
