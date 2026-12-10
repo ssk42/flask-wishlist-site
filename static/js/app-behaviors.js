@@ -130,6 +130,10 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!didUpdate(event)) {
             var message = modal.querySelector('[data-quick-view-error]');
             if (message) {
+                var xhr = event.detail.xhr;
+                if (xhr.status === 409 && xhr.getResponseHeader('X-Wishlist-Quick-View-Result') === 'rejected') {
+                    message.textContent = xhr.responseText + ' Close and reopen the gift for the latest status.';
+                }
                 message.hidden = false;
             }
             return;

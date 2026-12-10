@@ -99,3 +99,46 @@ def test_quick_view_action_updates_the_current_card_and_closes(
     expect(page).to_have_url(origin + path)
     with browser_app.app_context():
         assert db.session.get(Item, item_id).status == ("Claimed" if action == "claim" else "Available")
+
+
+@pytest.mark.parametrize(("path", "prefix"), [("/", "dashboard-item"), ("/items", "item-card")])
+def test_quick_view_explains_a_gift_that_someone_else_just_claimed(page, csp_wishlist_server, browser_app, path, prefix):
+    from models import Item, User, db
+
+    with browser_app.app_context():
+        owner = User(name="Conflict owner", email="conflict-owner@example.invalid")
+        viewer = User(name="Conflict viewer", email="conflict-viewer@example.invalid")
+        other = User(name="Other giver", email="conflict-other@example.invalid")
+        db.session.add_all([owner, viewer, other])
+        db.session.flush()
+        gift = Item(description="Gift claimed during review", price=30, user_id=owner.id)
+        db.session.add(gift)
+        db.session.commit()
+        gift_id, other_id = gift.id, other.id
+
+    url = csp_wishlist_server.origin
+    page.goto(f"{url}/login?next={path}")
+    name = page.get_by_label("Your name")
+    name.fill("Conflict viewer")
+    name.press("Enter")
+    expect(page).to_have_url(url + path)
+    card = page.locator(f"#{prefix}-{gift_id}")
+    card.get_by_title("Quick View").click()
+    dialog = page.locator("#quickViewModal")
+    claim = dialog.get_by_text("Claim This Item", exact=True)
+    expect(claim).to_be_visible()
+
+    with browser_app.app_context():
+        gift = db.session.get(Item, gift_id)
+        gift.status = "Claimed"
+        gift.last_updated_by_id = other_id
+        db.session.commit()
+
+    claim.click()
+    expect(dialog.get_by_role("alert")).to_contain_text("This item is no longer available to claim.")
+    expect(page).to_have_url(url + path)
+    expect(card).to_have_count(1)
+    with browser_app.app_context():
+        gift = db.session.get(Item, gift_id)
+        assert gift.status == "Claimed"
+        assert gift.last_updated_by_id == other_id

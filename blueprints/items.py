@@ -98,13 +98,15 @@ def _item_card_response(item, message, category):
 
 
 def _item_action_error(message, category):
-    flash(message, category)
-    destination = get_items_url_with_filters()
     if request.headers.get('HX-Request') and request.args.get('source') == 'quick-view':
-        if request.args.get('context') == 'dashboard':
-            destination = url_for('dashboard.index')
-        return '', 200, {'HX-Redirect': destination}
-    return redirect(destination)
+        # Keep the viewer on the current gift. A dashboard reload could
+        # otherwise return cached markup and hide the rejection message.
+        return message, 409, {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'X-Wishlist-Quick-View-Result': 'rejected',
+        }
+    flash(message, category)
+    return redirect(get_items_url_with_filters())
 
 
 def _parse_contribution_amount():
