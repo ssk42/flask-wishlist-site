@@ -8,3 +8,4 @@
 - [x] **GIV-SPL-006**: While an item is in the 'Splitting' state, IF the designated organizer requests to complete the split, THEN the system shall change the item's status to 'Purchased' and assign the organizer as the item's `last_updated_by_id`.
 - [x] **GIV-SPL-007**: While a user attempts to complete a split, IF they are not the organizer, THEN the system shall reject the request and display an error message.
 - [x] **GIV-SPL-008**: While an item's split state is accessed, THEN the system shall compute and expose the `total_pledged`, `remaining_amount`, and a `split_progress` percentage bounded at 100%.
+- [x] **GIV-SPL-009**: While the Split gift dialog is open, the system shall expose a stable accessible dialog name before and after the gift content loads.
