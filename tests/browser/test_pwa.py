@@ -56,7 +56,7 @@ def test_offline_navigation_serves_public_fallback_not_cached_wishlist(browser, 
     context.route("https://**/*", lambda route: route.abort())
     try:
         page = context.new_page()
-        page.goto(f"{live_server}/login")
+        page.goto(f"{live_server}/login?next=/items")
         page.wait_for_function("async () => (await navigator.serviceWorker.getRegistrations()).length > 0")
         scopes = page.evaluate("async () => (await navigator.serviceWorker.getRegistrations()).map(r => r.scope)")
         assert f"{live_server}/" in scopes, scopes
@@ -64,9 +64,12 @@ def test_offline_navigation_serves_public_fallback_not_cached_wishlist(browser, 
             "() => navigator.serviceWorker.controller?.scriptURL.endsWith('/wishlist-offline-worker.js')",
             timeout=15000,
         )
-        page.get_by_label("Your name").fill("Offline fixture viewer")
-        page.get_by_role("button", name="Log in").click()
-        page.goto(f"{live_server}/items")
+        # Use the form's keyboard path so the desktop hover sidebar cannot
+        # intercept a fixture login click while testing offline navigation.
+        name_field = page.get_by_label("Your name")
+        name_field.fill("Offline fixture viewer")
+        name_field.press("Enter")
+        expect(page).to_have_url(f"{live_server}/items")
         expect(page.get_by_text("Private fixture gift", exact=True)).to_be_visible()
 
         cache_paths = page.evaluate("""async () => {
