@@ -8,3 +8,5 @@
 - [x] **VW-RSP-006**: When the items feed is rendered at a viewport at most 768px wide, the system shall render item cards without backdrop-filter compositing and shall load card images lazily with asynchronous decoding, so the page's compositing and image-decode load stays within what a mobile browser's renderer process can sustain.
 
 - [x] **VW-RSP-007**: While the desktop sidebar is expanded on pointer hover and no dialog is open, when Escape is pressed, the system shall collapse the sidebar without moving keyboard focus and shall allow it to expand again after the pointer leaves and re-enters.
+
+- [x] **VW-RSP-008**: When the current page has a link in the desktop sidebar or mobile tabs, the corresponding link shall be highlighted and expose `aria-current=page`. No link is marked when the current page is not in that navigation.
