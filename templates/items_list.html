@@ -31,13 +31,14 @@
         </div>
         <div class="col-md-3">
             <label for="status_filter" class="form-label small text-uppercase fw-bold">Status</label>
-            <select name="status_filter" id="status_filter" class="form-select" aria-label="Filter by status">
+            <select name="status_filter" id="status_filter" class="form-select" aria-label="Filter by status" aria-describedby="status-filter-help">
                 <option value="" {% if not active_filters.status_filter %}selected{% endif %}>Any status</option>
                 {% for status in status_options %}
                 <option value="{{ status }}" {% if active_filters.status_filter==status %}selected{% endif %}>{{ status
                     }}</option>
                 {% endfor %}
             </select>
+            <div id="status-filter-help" class="form-text">See your own gifts under Any status or Archived.</div>
         </div>
         <div class="col-md-3">
             <label for="priority_filter" class="form-label small text-uppercase fw-bold">Priority</label>
@@ -121,7 +122,7 @@
 <div class="mb-4">
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h2 class="h6 mb-0"><i class="bi bi-bar-chart me-1"></i> At a Glance</h2>
-        <small class="text-muted">Based on current filters</small>
+        <small class="text-muted">Gifts for others, based on current filters</small>
     </div>
     <div class="row g-3">
         {% set ns = namespace(available_count=0, available_total=0, claimed_count=0, claimed_total=0, purchased_count=0,
