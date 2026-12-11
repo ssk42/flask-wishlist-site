@@ -9,4 +9,4 @@
 
 - [x] **VW-RSP-007**: While the desktop sidebar is expanded on pointer hover and no dialog is open, when Escape is pressed, the system shall collapse the sidebar without moving keyboard focus and shall allow it to expand again after the pointer leaves and re-enters.
 
-- [x] **VW-RSP-008**: When the current page has a link in the desktop sidebar or mobile tabs, the corresponding link shall be highlighted and expose `aria-current=page`. No link is marked when the current page is not in that navigation.
+- [x] **VW-RSP-008**: When the current page has a link in the desktop sidebar or mobile tabs, the corresponding link shall be highlighted and expose `aria-current=page`. No link is marked when the current page is not in that navigation. The current label shall remain readable in both themes, and the marker shall not rely on text color alone.
