@@ -120,3 +120,48 @@ def test_purchase_own_item_reports_own_item_even_when_purchased(app, user, other
             item_service.purchase_item(item, user)
         assert exc.value.code == "own_item"
         assert "purchased" not in exc.value.message.lower()
+
+
+def test_a_late_claim_keeps_the_first_giver(app, user, other_user):
+    from models import User
+
+    with app.app_context():
+        third = User(name="Later giver", email="later-giver@example.invalid")
+        db.session.add(third)
+        db.session.commit()
+        late_giver_id = third.id
+        gift_id = _item(owner_id=user).id
+        stale = db.session.get(Item, gift_id)
+        assert stale.status == "Available"
+
+        # A second request has its own ORM state. It commits first.
+        with app.app_context():
+            first_request = db.session.get(Item, gift_id)
+            item_service.claim_item(first_request, other_user)
+
+        assert stale.status == "Available"
+        with pytest.raises(ItemActionError) as exc:
+            item_service.claim_item(stale, late_giver_id)
+        assert exc.value.code == "not_available"
+        db.session.refresh(stale)
+        assert stale.last_updated_by_id == other_user
+
+
+def test_a_gift_archived_after_loading_cannot_be_claimed(app, user, other_user):
+    from datetime import datetime, timezone
+
+    with app.app_context():
+        gift_id = _item(owner_id=user).id
+        stale = db.session.get(Item, gift_id)
+        assert stale.archived_at is None
+        with app.app_context():
+            already_archived = db.session.get(Item, gift_id)
+            already_archived.archived_at = datetime.now(timezone.utc)
+            db.session.commit()
+
+        with pytest.raises(ItemActionError) as exc:
+            item_service.claim_item(stale, other_user)
+        assert exc.value.code == "archived"
+        db.session.refresh(stale)
+        assert stale.archived_at is not None
+        assert stale.status == "Available"
