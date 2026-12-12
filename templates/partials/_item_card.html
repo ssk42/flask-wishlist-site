@@ -173,7 +173,7 @@
                 <!-- Link Actions -->
                 <div class="d-flex gap-2">
                     <button class="btn btn-sm btn-link p-0 text-decoration-none text-muted hover-primary"
-                        hx-get="{{ url_for('items.get_item_modal', item_id=item.id) }}" hx-target="#quick-view-content"
+                        hx-get="{{ url_for('items.get_item_modal', item_id=item.id, context='items') }}" hx-target="#quick-view-content"
                         hx-trigger="click" data-bs-toggle="modal" data-bs-target="#quickViewModal" title="Quick View">
                         <i class="bi bi-eye"></i>
                     </button>

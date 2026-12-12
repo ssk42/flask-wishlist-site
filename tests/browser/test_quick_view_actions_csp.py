@@ -1,0 +1,144 @@
+"""Quick View claim actions work on both pages with the production CSP."""
+
+from threading import Thread
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+
+import pytest
+from playwright.sync_api import expect
+from werkzeug.serving import make_server
+from werkzeug.wrappers import Response
+
+from config import ProductionConfig
+
+
+@pytest.fixture
+def csp_wishlist_server(live_server, browser_app):
+    failing_posts = set()
+
+    def with_production_csp(environ, start_response):
+        def start(status, headers, exc_info=None):
+            headers = [(key, value) for key, value in headers if key.lower() != "content-security-policy"]
+            headers.append(("Content-Security-Policy", ProductionConfig.SECURITY_HEADERS["Content-Security-Policy"]))
+            return start_response(status, headers, exc_info)
+
+        if environ["REQUEST_METHOD"] == "POST" and environ["PATH_INFO"] in failing_posts:
+            return Response("Test service unavailable", status=503)(environ, start)
+        return browser_app(environ, start)
+
+    server = make_server("127.0.0.1", 0, with_production_csp, threaded=True)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield SimpleNamespace(origin=f"http://127.0.0.1:{server.server_port}", failing_posts=failing_posts)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+@pytest.mark.parametrize(("path", "prefix"), [("/", "dashboard-item"), ("/items", "item-card")])
+@pytest.mark.parametrize(
+    ("action", "server_failure"),
+    [("claim", False), ("unclaim", False), ("claim", True)],
+)
+def test_quick_view_action_updates_the_current_card_and_closes(
+    page, csp_wishlist_server, browser_app, path, prefix, action, server_failure
+):
+    from models import Item, User, db
+
+    with browser_app.app_context():
+        owner = User(name="CSP gift owner", email="csp-owner@example.invalid")
+        viewer = User(name="CSP gift viewer", email="csp-viewer@example.invalid")
+        db.session.add_all([owner, viewer])
+        db.session.flush()
+        item = Item(description="CSP fixture gift", price=30, user_id=owner.id)
+        if action == "unclaim":
+            item.status = "Claimed"
+            item.last_updated_by_id = viewer.id
+        db.session.add(item)
+        db.session.commit()
+        item_id = item.id
+
+    origin = csp_wishlist_server.origin
+    page.goto(f"{origin}/login?next={path}")
+    name = page.get_by_label("Your name")
+    name.fill("CSP gift viewer")
+    name.press("Enter")
+    expect(page).to_have_url(origin + path)
+
+    card = page.locator(f"#{prefix}-{item_id}")
+    card.get_by_title("Quick View").click()
+    dialog = page.locator("#quickViewModal")
+    button = dialog.get_by_text(f"{action.capitalize()} This Item", exact=True)
+    expect(button).to_be_visible()
+    if server_failure:
+        csp_wishlist_server.failing_posts.add(f"/{action}_item/{item_id}")
+    with page.expect_response(
+        lambda response: urlsplit(response.url).path == f"/{action}_item/{item_id}"
+        and response.request.method == "POST",
+        timeout=6000,
+    ) as result:
+        button.click()
+    if server_failure:
+        assert result.value.status == 503
+        expect(dialog.get_by_role("alert")).to_contain_text("Couldn't confirm the update")
+        expect(card.get_by_text("Claim", exact=True)).to_be_visible()
+        expect(page).to_have_url(origin + path)
+        with browser_app.app_context():
+            assert db.session.get(Item, item_id).status == "Available"
+        return
+
+    assert result.value.ok
+    assert result.value.header_value("X-Wishlist-Quick-View-Result") == "updated"
+
+    expect(dialog).not_to_be_visible()
+    opposite = "Unclaim" if action == "claim" else "Claim"
+    expect(card.get_by_text(opposite, exact=True)).to_be_visible()
+    expect(card.get_by_title("Quick View")).to_be_focused()
+    expect(page).to_have_url(origin + path)
+    with browser_app.app_context():
+        assert db.session.get(Item, item_id).status == ("Claimed" if action == "claim" else "Available")
+
+
+@pytest.mark.parametrize(("path", "prefix"), [("/", "dashboard-item"), ("/items", "item-card")])
+def test_quick_view_explains_a_gift_that_someone_else_just_claimed(page, csp_wishlist_server, browser_app, path, prefix):
+    from models import Item, User, db
+
+    with browser_app.app_context():
+        owner = User(name="Conflict owner", email="conflict-owner@example.invalid")
+        viewer = User(name="Conflict viewer", email="conflict-viewer@example.invalid")
+        other = User(name="Other giver", email="conflict-other@example.invalid")
+        db.session.add_all([owner, viewer, other])
+        db.session.flush()
+        gift = Item(description="Gift claimed during review", price=30, user_id=owner.id)
+        db.session.add(gift)
+        db.session.commit()
+        gift_id, other_id = gift.id, other.id
+
+    url = csp_wishlist_server.origin
+    page.goto(f"{url}/login?next={path}")
+    name = page.get_by_label("Your name")
+    name.fill("Conflict viewer")
+    name.press("Enter")
+    expect(page).to_have_url(url + path)
+    card = page.locator(f"#{prefix}-{gift_id}")
+    card.get_by_title("Quick View").click()
+    dialog = page.locator("#quickViewModal")
+    claim = dialog.get_by_text("Claim This Item", exact=True)
+    expect(claim).to_be_visible()
+
+    with browser_app.app_context():
+        gift = db.session.get(Item, gift_id)
+        gift.status = "Claimed"
+        gift.last_updated_by_id = other_id
+        db.session.commit()
+
+    claim.click()
+    expect(dialog.get_by_role("alert")).to_contain_text("This item is no longer available to claim.")
+    expect(page).to_have_url(url + path)
+    expect(card).to_have_count(1)
+    with browser_app.app_context():
+        gift = db.session.get(Item, gift_id)
+        assert gift.status == "Claimed"
+        assert gift.last_updated_by_id == other_id

@@ -55,6 +55,9 @@
             </div>
             {% endif %}
 
+            <p class="text-danger mb-2" role="alert" data-quick-view-error hidden>
+                Couldn't confirm the update. Close this dialog and reopen the gift to check its status.
+            </p>
             <div class="d-grid gap-2">
                 {% if item.link %}
                 <a href="{{ item.link }}" target="_blank"
@@ -65,9 +68,9 @@
 
                 {% if item.status == 'Available' and item.user_id != current_user.id %}
                 <button class="btn btn-primary d-flex align-items-center justify-content-center gap-2"
-                    hx-post="{{ url_for('items.claim_item', item_id=item.id, context='dashboard') }}"
-                    hx-target="#dashboard-item-{{ item.id }}" hx-swap="outerHTML"
-                    hx-on:htmx:after-request="bootstrap.Modal.getInstance(document.getElementById('quickViewModal')).hide()">
+                    hx-post="{{ url_for('items.claim_item', item_id=item.id, context=modal_context, source='quick-view') }}"
+                    hx-target="#{{ 'dashboard-item' if modal_context == 'dashboard' else 'item-card' }}-{{ item.id }}"
+                    hx-swap="outerHTML" data-quick-view-action>
                     <i class="bi bi-check2-circle"></i> Claim This Item
                 </button>
                 <small class="text-muted text-center mt-1">
@@ -76,9 +79,9 @@
                 </small>
                 {% elif item.status == 'Claimed' and item.last_updated_by_id == current_user.id %}
                 <button class="btn btn-warning d-flex align-items-center justify-content-center gap-2"
-                    hx-post="{{ url_for('items.unclaim_item', item_id=item.id, context='dashboard') }}"
-                    hx-target="#dashboard-item-{{ item.id }}" hx-swap="outerHTML"
-                    hx-on:htmx:after-request="bootstrap.Modal.getInstance(document.getElementById('quickViewModal')).hide()">
+                    hx-post="{{ url_for('items.unclaim_item', item_id=item.id, context=modal_context, source='quick-view') }}"
+                    hx-target="#{{ 'dashboard-item' if modal_context == 'dashboard' else 'item-card' }}-{{ item.id }}"
+                    hx-swap="outerHTML" data-quick-view-action>
                     <i class="bi bi-x-circle"></i> Unclaim This Item
                 </button>
                 {% elif item.status != 'Available' and item.user_id != current_user.id %}
