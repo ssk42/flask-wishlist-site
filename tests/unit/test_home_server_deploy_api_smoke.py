@@ -45,6 +45,11 @@ def test_deploy_api_smoke_is_private_and_cleans_up(
 set -eu
 if [[ "$2" == "bash -s" ]]; then
   HOME="$FAKE_REMOTE_HOME" bash -s
+elif [[ "$2" == bash && "${3:-}" == -s && "${4:-}" == -- ]]; then
+  # Preflight validation is covered by the fake-Git tests. This fixture only
+  # runs the real smoke code, not the production setup or release steps.
+  [[ "${5:-}" == aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ]]
+  cat >/dev/null
 else
   : # Earlier deploy stages are not executed by the fixture.
 fi
@@ -109,7 +114,7 @@ else:
     }
 
     run = subprocess.run(
-        ["bash", str(SCRIPT), "--skip-backup"], env=env, capture_output=True, text=True, timeout=15
+        ["bash", str(SCRIPT), "--expected-main", "a" * 40, "--skip-backup"], env=env, capture_output=True, text=True, timeout=15
     )
     assert run.returncode == exit_code, run.stderr
     assert call_log.read_text().splitlines() == endpoints
@@ -117,3 +122,59 @@ else:
     assert not any(value in output for value in (SECRET, TOKEN, EMAIL, "private-data"))
     checked_session = fault in ("healthy", "logout_failed", "logout_redirect")
     assert ("Authenticated API: 200" in output) == checked_session
+
+
+def test_smoke_real_api_revokes_temporary_session(tmp_path, live_server, browser_app):
+    from models import ApiToken, User, db
+
+    with browser_app.app_context():
+        viewer = User(name="Synthetic deployment viewer", email=EMAIL)
+        db.session.add(viewer)
+        db.session.commit()
+        viewer_id = viewer.id
+
+    work = tmp_path / "home-server"
+    work.mkdir()
+    (work / ".env").write_text(
+        f"WISHLIST_API_SMOKE_EMAIL={shlex.quote(EMAIL)}\n"
+        f"FAMILY_PASSWORD={shlex.quote(browser_app.config['FAMILY_PASSWORD'])}\n"
+    )
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    ssh = tools / "ssh"
+    ssh.write_text("""#!/bin/bash
+set -eu
+if [[ "$2" == 'bash -s' ]]; then HOME="$FIXTURE_HOME" bash -s; else cat >/dev/null; fi
+""")
+    ssh.chmod(0o755)
+    curl = tools / "curl"
+    curl.write_text("""#!/bin/bash
+set -eu
+args=("$@")
+end=$((${#args[@]} - 1))
+case "${args[$end]}" in
+  http://127.0.0.1:5000/api/v1/*) ;;
+  *) exit 74 ;;
+esac
+args[$end]="$FIXTURE_ORIGIN/${args[$end]#http://127.0.0.1:5000/}"
+exec "$SYSTEM_CURL" "${args[@]}"
+""")
+    curl.chmod(0o755)
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "--expected-main", "a" * 40, "--skip-backup"],
+        env={
+            **os.environ,
+            "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+            "FIXTURE_HOME": str(tmp_path),
+            "FIXTURE_ORIGIN": live_server,
+            "SYSTEM_CURL": "/usr/bin/curl",
+        },
+        capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Authenticated API: 200" in result.stdout
+    assert EMAIL not in (result.stdout + result.stderr)
+    with browser_app.app_context():
+        token = ApiToken.query.filter_by(user_id=viewer_id).one()
+        assert token.last_used_at is not None
+        assert token.revoked is True

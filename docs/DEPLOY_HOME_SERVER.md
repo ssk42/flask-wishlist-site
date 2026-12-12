@@ -15,6 +15,20 @@ Do not copy environment values or gift records into a deploy log or status note.
 
 The deploy requires a readable, clean Wishlist checkout on the host. If the checkout is missing, unreadable, or has local changes, stop before fetching or switching branches and resolve the checkout separately.
 
+For an already configured host, first verify CI succeeded on the exact reviewed
+main commit you intend to serve, then pass its full SHA from the LAN-connected
+computer:
+
+```sh
+bash scripts/deploy-home-server.sh --expected-main "$CHECKED_MAIN_COMMIT"
+```
+
+The script refuses to run if upstream main no longer matches that SHA or the
+host checkout is not clean and on main. It checks the same SHA and clean status
+again before building. Do not substitute a newer main revision without checking
+it first. If the script pauses Watchtower, it restores it on normal exit or a
+recoverable failure; it leaves an initially stopped Watchtower stopped.
+
 The full deploy helper checks a temporary API session via `/api/v1/me` and then revokes it. It does not fetch gift records or log the login response. Set `WISHLIST_API_SMOKE_EMAIL` in the host environment to override the existing smoke account.
 
 ## Facts established so far
