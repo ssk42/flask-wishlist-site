@@ -493,9 +493,11 @@ def get_item_modal(item_id):
 @bp.route('/items/<int:item_id>/split-modal')
 @login_required
 def get_split_modal(item_id):
-    # @spec GIV-SPL-008
-    """Get split gift modal content for dynamic loading."""
+    # @spec GIV-SPL-008, OWN-VIS-003
+    """Show split coordination only to gift givers."""
     item = _get_item_or_404(item_id)
+    if item.user_id == current_user.id:
+        abort(404)
 
     return render_template('partials/_split_modal.html', item=item, default_image_url=DEFAULT_IMAGE_URL)
 
