@@ -41,6 +41,16 @@ def test_current_navigation_has_readable_label_and_non_color_cue(page, browser_n
     current = nav.locator('a[aria-current="page"]')
     expect(current).to_have_count(1)
     expect(current).to_have_accessible_name("All Gifts" if viewport == 1280 else "Gifts")
+    # The persisted theme can be applied after the first paint. Let
+    # CSS transitions finish before measuring the actual palette.
+    current.evaluate("""async link => {
+        const nav = link.closest('nav');
+        const styles = [link, nav].flatMap(node => {
+            getComputedStyle(node).color;
+            return node.getAnimations();
+        });
+        await Promise.allSettled(styles.map(animation => animation.finished));
+    }""")
     if viewport == 1280:
         current.hover()
         expect(current.get_by_text("All Gifts")).to_have_css("opacity", "1")
@@ -55,8 +65,10 @@ def test_current_navigation_has_readable_label_and_non_color_cue(page, browser_n
         assert ratio >= 4.5, f"{theme} desktop active label contrast is {ratio:.2f}:1"
         assert "inset" in marker, "The current link needs a cue other than a color change"
     else:
-        foreground = current.evaluate("el => getComputedStyle(el).color")
-        background = nav.evaluate("el => getComputedStyle(el).backgroundColor")
+        foreground, background = current.evaluate("""link => [
+            getComputedStyle(link).color,
+            getComputedStyle(link.closest('nav')).backgroundColor,
+        ]""")
         assert _contrast(foreground, background) >= 4.5
         expect(current.get_by_text("Gifts", exact=True)).to_have_css("text-decoration-line", "underline")
 
