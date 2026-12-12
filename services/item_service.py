@@ -8,7 +8,7 @@ was more permissive, but the API is the stricter, safer surface).
 import datetime
 
 from dateutil.relativedelta import relativedelta
-from sqlalchemy import func
+from sqlalchemy import func, select, update
 
 from models import db, Item
 
@@ -32,10 +32,33 @@ def claim_item(item, user_id):
     # @spec GIV-CLM-001, GIV-CLM-002, GIV-CLM-003, GIV-CLM-004
     if item.user_id == user_id:
         raise ItemActionError('own_item', 'You cannot claim your own item.')
+    if item.archived_at is not None:
+        raise ItemActionError('archived', 'This item is archived.')
     if item.status != 'Available':
         raise ItemActionError('not_available', 'This item is no longer available to claim.')
-    item.status = 'Claimed'
-    item.last_updated_by_id = user_id
+
+    # A concurrent request might have claimed or archived the gift since we
+    # loaded it. Check those conditions on the update, not just the ORM object.
+    claimed = db.session.execute(
+        update(Item)
+        .where(
+            Item.id == item.id,
+            Item.user_id != user_id,
+            Item.archived_at.is_(None),
+            Item.status == 'Available',
+        )
+        .values(status='Claimed', last_updated_by_id=user_id)
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        state = db.session.execute(
+            select(Item.user_id, Item.archived_at).where(Item.id == item.id)
+        ).first()
+        if state is not None and state.user_id == user_id:
+            raise ItemActionError('own_item', 'You cannot claim your own item.')
+        if state is not None and state.archived_at is not None:
+            raise ItemActionError('archived', 'This item is archived.')
+        raise ItemActionError('not_available', 'This item is no longer available to claim.')
     db.session.commit()
 
 
