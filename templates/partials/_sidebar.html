@@ -1,49 +1,52 @@
 {# Sidebar Navigation Partial #}
 {# @spec VW-UI-007, GIV-CLM-009 #}
+{# @spec VW-RSP-008: visual and announced current-page states match. #}
+{% macro nav_link(endpoint, base_class) -%}
+    href="{{ url_for(endpoint) }}" class="{{ base_class }}{% if request.endpoint == endpoint %} active{% endif %}"
+    {% if request.endpoint == endpoint %}aria-current="page"{% endif %}
+{%- endmacro %}
 {% if current_user.is_authenticated %}
 {% set nav_claimed_count = navigation_claim_summary().claimed_count %}
 {% set unread_notifications_count = navigation_unread_count() %}
 {% endif %}
 <aside class="sidebar">
     <a href="{{ url_for('dashboard.index') }}" class="sidebar-brand">
-        <i class="sidebar-brand-icon bi bi-gift"></i>
+        <i class="sidebar-brand-icon bi bi-gift" aria-hidden="true"></i>
         <span class="sidebar-brand-text">Wishlist</span>
     </a>
 
-    <nav class="sidebar-nav">
-        <a href="{{ url_for('dashboard.index') }}" class="sidebar-link {% if request.endpoint == 'index' %}active{% endif %}">
-            <i class="sidebar-link-icon bi bi-house"></i>
+    <nav class="sidebar-nav" aria-label="Main">
+        <a {{ nav_link('dashboard.index', 'sidebar-link') }}>
+            <i class="sidebar-link-icon bi bi-house" aria-hidden="true"></i>
             <span class="sidebar-link-text">Home</span>
         </a>
 
         {% if current_user.is_authenticated %}
-        <a href="{{ url_for('items.items_list') }}" class="sidebar-link {% if request.endpoint == 'items' %}active{% endif %}">
-            <i class="sidebar-link-icon bi bi-gift"></i>
+        <a {{ nav_link('items.items_list', 'sidebar-link') }}>
+            <i class="sidebar-link-icon bi bi-gift" aria-hidden="true"></i>
             <span class="sidebar-link-text">All Gifts</span>
         </a>
 
-        <a href="{{ url_for('items.my_requests') }}" class="sidebar-link {% if request.endpoint == 'items.my_requests' %}active{% endif %}">
-            <i class="sidebar-link-icon bi bi-list-stars"></i>
+        <a {{ nav_link('items.my_requests', 'sidebar-link') }}>
+            <i class="sidebar-link-icon bi bi-list-stars" aria-hidden="true"></i>
             <span class="sidebar-link-text">My Requests</span>
         </a>
 
-        <a href="{{ url_for('items.my_claims') }}"
-            class="sidebar-link {% if request.endpoint == 'my_claims' %}active{% endif %}">
-            <i class="sidebar-link-icon bi bi-cart"></i>
+        <a {{ nav_link('items.my_claims', 'sidebar-link') }}>
+            <i class="sidebar-link-icon bi bi-cart" aria-hidden="true"></i>
             <span class="sidebar-link-text">My Claims</span>
             {% if nav_claimed_count > 0 %}
             <span class="sidebar-badge">{{ nav_claimed_count }}</span>
             {% endif %}
         </a>
 
-        <a href="{{ url_for('events.events_list') }}" class="sidebar-link {% if request.endpoint == 'events' %}active{% endif %}">
-            <i class="sidebar-link-icon bi bi-calendar-event"></i>
+        <a {{ nav_link('events.events_list', 'sidebar-link') }}>
+            <i class="sidebar-link-icon bi bi-calendar-event" aria-hidden="true"></i>
             <span class="sidebar-link-text">Events</span>
         </a>
 
-        <a href="{{ url_for('social.notifications') }}"
-            class="sidebar-link {% if request.endpoint == 'notifications' %}active{% endif %}">
-            <i class="sidebar-link-icon bi bi-bell"></i>
+        <a {{ nav_link('social.notifications', 'sidebar-link') }}>
+            <i class="sidebar-link-icon bi bi-bell" aria-hidden="true"></i>
             <span class="sidebar-link-text">Notifications</span>
             {% if unread_notifications_count > 0 %}
             <span class="sidebar-badge">{{ unread_notifications_count }}</span>
@@ -55,51 +58,50 @@
     <div class="sidebar-nav" style="margin-top: auto;">
         {% if current_user.is_authenticated %}
         <a href="{{ url_for('auth.logout') }}" class="sidebar-link">
-            <i class="sidebar-link-icon bi bi-box-arrow-right"></i>
+            <i class="sidebar-link-icon bi bi-box-arrow-right" aria-hidden="true"></i>
             <span class="sidebar-link-text">Logout</span>
         </a>
         {% else %}
-        <a href="{{ url_for('auth.login') }}" class="sidebar-link">
-            <i class="sidebar-link-icon bi bi-box-arrow-in-right"></i>
+        <a {{ nav_link('auth.login', 'sidebar-link') }}>
+            <i class="sidebar-link-icon bi bi-box-arrow-in-right" aria-hidden="true"></i>
             <span class="sidebar-link-text">Login</span>
         </a>
         {% endif %}
 
         <button class="sidebar-link theme-toggle" id="theme-toggle"
             style="border: none; cursor: pointer; width: 100%; text-align: left;">
-            <i class="sidebar-link-icon bi bi-moon-stars" id="theme-icon"></i>
+            <i class="sidebar-link-icon bi bi-moon-stars" aria-hidden="true" id="theme-icon"></i>
             <span class="sidebar-link-text">Dark Mode</span>
         </button>
     </div>
 </aside>
 
 {# Mobile Bottom Tab Bar #}
-<nav class="mobile-tabs">
-    <a href="{{ url_for('dashboard.index') }}" class="mobile-tab {% if request.endpoint == 'index' %}active{% endif %}">
-        <i class="mobile-tab-icon bi bi-house"></i>
+<nav class="mobile-tabs" aria-label="Main">
+    <a {{ nav_link('dashboard.index', 'mobile-tab') }}>
+        <i class="mobile-tab-icon bi bi-house" aria-hidden="true"></i>
         <span>Home</span>
     </a>
     {% if current_user.is_authenticated %}
-    <a href="{{ url_for('items.items_list') }}" class="mobile-tab {% if request.endpoint == 'items' %}active{% endif %}">
-        <i class="mobile-tab-icon bi bi-gift"></i>
+    <a {{ nav_link('items.items_list', 'mobile-tab') }}>
+        <i class="mobile-tab-icon bi bi-gift" aria-hidden="true"></i>
         <span>Gifts</span>
     </a>
-    <a href="{{ url_for('items.my_requests') }}" class="mobile-tab {% if request.endpoint == 'items.my_requests' %}active{% endif %}">
-        <i class="mobile-tab-icon bi bi-list-stars"></i>
+    <a {{ nav_link('items.my_requests', 'mobile-tab') }}>
+        <i class="mobile-tab-icon bi bi-list-stars" aria-hidden="true"></i>
         <span>Requests</span>
     </a>
-    <a href="{{ url_for('items.my_claims') }}" class="mobile-tab {% if request.endpoint == 'my_claims' %}active{% endif %}">
-        <i class="mobile-tab-icon bi bi-cart"></i>
+    <a {{ nav_link('items.my_claims', 'mobile-tab') }}>
+        <i class="mobile-tab-icon bi bi-cart" aria-hidden="true"></i>
         <span>Claims</span>
     </a>
-    <a href="{{ url_for('social.notifications') }}"
-        class="mobile-tab {% if request.endpoint == 'notifications' %}active{% endif %}">
-        <i class="mobile-tab-icon bi bi-bell"></i>
+    <a {{ nav_link('social.notifications', 'mobile-tab') }}>
+        <i class="mobile-tab-icon bi bi-bell" aria-hidden="true"></i>
         <span>Alerts</span>
     </a>
     {% else %}
-    <a href="{{ url_for('auth.login') }}" class="mobile-tab">
-        <i class="mobile-tab-icon bi bi-box-arrow-in-right"></i>
+    <a {{ nav_link('auth.login', 'mobile-tab') }}>
+        <i class="mobile-tab-icon bi bi-box-arrow-in-right" aria-hidden="true"></i>
         <span>Login</span>
     </a>
     {% endif %}

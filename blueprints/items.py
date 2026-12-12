@@ -158,7 +158,8 @@ def items_list():
             query = query.filter(Item.user_id == user_filter)
 
         if status_filter:
-            query = query.filter(Item.status == status_filter)
+            # Like the API, status filters only include gifts the viewer can give.
+            query = query.filter(Item.status == status_filter, Item.user_id != current_user.id)
 
     if priority_filter:
         query = query.filter(Item.priority == priority_filter)
@@ -179,7 +180,7 @@ def items_list():
 
     sort_columns = {
         'price': Item.price,
-        'status': Item.status,
+        'status': case((Item.user_id == current_user.id, 'Your Item'), else_=Item.status),
         'description': Item.description,
         'category': Item.category,
         'created': Item.id,
@@ -199,14 +200,9 @@ def items_list():
     totals_dict = defaultdict(lambda: {'count': 0, 'total': 0.0})
     grouped_items = OrderedDict()
     for item in all_items:
-        # Archived items never contribute to summary totals.
-        if item.archived_at is not None:
-            pass
-        # For summary totals, exclude the current user's own claimed/purchased items to preserve surprise
-        elif item.user_id == current_user.id and item.status in ['Claimed', 'Purchased']:
-            # Skip adding to totals_dict for surprise protection
-            pass
-        else:
+        # Neither archived items nor the viewer's own items belong in status
+        # statistics. Counts for any status otherwise change when gifts are claimed.
+        if item.archived_at is None and item.user_id != current_user.id:
             key = (item.user_id, item.status)
             totals_dict[key]['count'] += 1
             if item.price:
@@ -229,7 +225,11 @@ def items_list():
 
     summary_rows.sort(key=lambda row: ((row['user'].name if row['user'] else ''), row['status']))
     event_options = Event.query.order_by(Event.date.desc()).all()
-    status_options = [value for value, in db.session.query(Item.status).filter(Item.status.isnot(None)).distinct().order_by(Item.status)]
+    status_options = [
+        value for value, in db.session.query(Item.status)
+        .filter(Item.status.isnot(None), Item.user_id != current_user.id)
+        .distinct()
+    ]
     status_options = sorted(set(status_options + STATUS_CHOICES + ['Archived']))
 
     active_filters = {

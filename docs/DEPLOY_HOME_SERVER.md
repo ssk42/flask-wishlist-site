@@ -1,13 +1,35 @@
-# Deploying API v1 to the home server (hp-server)
+# Deploying Wishlist on the home server
 
-Runbook for getting `/api/v1` (the iOS app's backend) onto `hp-server`, alongside
-the existing website. Written to be executed **by hand over SSH**, with stop
-points where you paste output back before anything mutates data.
+[The current hosted Wishlist](https://gifts.stevereitz.dev) is served by the
+`flask_app` container in the home server’s existing `~/home-server` Compose
+project. Its app checkout is `~/home-server/flask-app`, and the application
+is baked into the container image. Use a machine with authorized LAN SSH access
+and confirm the current serving image and commit before each release.
 
-**Why by hand:** Claude's shell can reach the internet and the router but not LAN
-peer hosts, so it cannot SSH to `192.168.1.251` itself. Your terminal can.
+The GitHub Heroku workflow is a separate target and does not deploy this server.
+The numbered phases below document the original API v1 rollout. They are not
+instructions to repeat initial provisioning, backfill or migrations for every
+release. Before a routine release, check the current CI and deployed revision,
+choose the narrowest suitable deploy path, and preserve a verified rollback.
+Do not copy environment values or gift records into a deploy log or status note.
 
 The deploy requires a readable, clean Wishlist checkout on the host. If the checkout is missing, unreadable, or has local changes, stop before fetching or switching branches and resolve the checkout separately.
+
+For an already configured host, first verify CI succeeded on the exact reviewed
+main commit you intend to serve, then pass its full SHA from the LAN-connected
+computer:
+
+```sh
+bash scripts/deploy-home-server.sh --expected-main "$CHECKED_MAIN_COMMIT"
+```
+
+The script refuses to run if upstream main no longer matches that SHA or the
+host checkout is not clean and on main. It checks the same SHA and clean status
+again before building. Do not substitute a newer main revision without checking
+it first. If the script pauses Watchtower, it restores it on normal exit or a
+recoverable failure; it leaves an initially stopped Watchtower stopped.
+
+The full deploy helper checks a temporary API session via `/api/v1/me` and then revokes it. It does not fetch gift records or log the login response. Set `WISHLIST_API_SMOKE_EMAIL` in the host environment to override the existing smoke account.
 
 ## Facts established so far
 
@@ -76,6 +98,8 @@ Four consequences that change this deploy:
   (requires `docker compose build`).
 - The container's `DATABASE_URL` / `FAMILY_PASSWORD` / `REDIS_URL` wiring.
 - The live Alembic revision.
+
+For releases that change only CSS or templates, see the [web-only rollout checklist](DEPLOY_WEB_ONLY.md) before using the full application deploy below.
 
 ## What this deploy changes
 
