@@ -70,13 +70,35 @@ REMOTE
 if [[ "$SKIP_BACKUP" == "1" ]]; then
   echo "== skipping backup (--skip-backup) =="
 else
-  STAMP="$(date +%F-%H%M)"
-  echo "== pg_dump backup → ~/wishlist-backup-${STAMP}.sql =="
-  # The compose service is `db` (container postgres_db); creds in .env.
-  ssh "$HOST" "cd $COMPOSE_DIR && set -a && source .env && set +a && \
-    docker compose exec -T db pg_dump -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\" \
-    > ~/wishlist-backup-${STAMP}.sql"
-  ssh "$HOST" "test -s ~/wishlist-backup-${STAMP}.sql && echo 'backup ok' || { echo '!! empty backup — stop'; exit 1; }"
+  echo "== creating a private, uniquely named database backup =="
+  ssh "$HOST" 'bash -s -- backup' <<'REMOTE'
+    set -euo pipefail
+    umask 077
+    cd "$HOME/home-server"
+    set -a
+    source .env
+    set +a
+
+    stamp=$(date -u +%Y%m%dT%H%M%SZ)
+    pending=$(mktemp "$HOME/.wishlist-pending-$stamp.XXXXXXXX")
+    cleanup_backup() {
+      rm -f -- "$pending"
+    }
+    trap cleanup_backup EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
+    docker compose exec -T db pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" > "$pending"
+    if [[ ! -s "$pending" ]]; then
+      echo '!! empty database backup; release stopped before containers changed' >&2
+      exit 1
+    fi
+    # Publish the completed dump without overwriting an earlier backup.
+    backup="$HOME/wishlist-backup-$stamp.${pending##*.}.sql"
+    ln -- "$pending" "$backup"
+    printf 'Database backup verified: %s\n' "$backup"
+REMOTE
 fi
 
 # ---- 3. Record the pre-deploy revision for diagnostics ----------------------
