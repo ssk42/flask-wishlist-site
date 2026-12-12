@@ -80,6 +80,7 @@ case "$1" in
     ;;
   *'docker compose up -d --no-deps --force-recreate'*)
     echo 'up' >> "$RELEASE_TRACE"
+    [[ "$1" == *'--wait --wait-timeout 120'* ]] || exit 73
     if [[ "$RELEASE_SCENARIO" == restart-error ]]; then exit 67; fi
     ;;
   *'docker compose start watchtower'*)
@@ -88,7 +89,20 @@ case "$1" in
     ;;
   *'login:%{http_code}'*)
     echo 'post-release' >> "$RELEASE_TRACE"
-    exit 72
+    [[ "$1" == *'--max-time 8'* ]] || exit 73
+    case "$RELEASE_SCENARIO" in
+      login-redirect) echo login:302 ;;
+      login-down) exit 22 ;;
+      *) echo login:200 ;;
+    esac
+    ;;
+  *'celery -A celery_app inspect --timeout 8 ping'*)
+    echo 'worker-ping' >> "$RELEASE_TRACE"
+    if [[ "$RELEASE_SCENARIO" == worker-down ]]; then exit 69; fi
+    ;;
+  'bash -s')
+    echo 'auth-smoke' >> "$RELEASE_TRACE"
+    cat >/dev/null
     ;;
   *) printf 'unexpected remote command: %s\\n' "$1" >&2; exit 73 ;;
 esac
@@ -216,8 +230,11 @@ def test_deploy_pin_controls_checkout_before_database_or_containers(release_fixt
 @pytest.mark.parametrize(
     ("state", "exit_code", "steps"),
     [
-        ("running", 72, ["pause", "build", "migrate", "up", "restore", "post-release"]),
-        ("initially-stopped", 72, ["build", "migrate", "up", "post-release"]),
+        ("running", 0, ["pause", "build", "migrate", "up", "restore", "post-release", "worker-ping", "auth-smoke"]),
+        ("initially-stopped", 0, ["build", "migrate", "up", "post-release", "worker-ping", "auth-smoke"]),
+        ("login-redirect", 1, ["pause", "build", "migrate", "up", "restore", "post-release"]),
+        ("login-down", 1, ["pause", "build", "migrate", "up", "restore", "post-release"]),
+        ("worker-down", 1, ["pause", "build", "migrate", "up", "restore", "post-release", "worker-ping"]),
         ("stop-error", 64, ["pause", "restore"]),
         ("build-error", 65, ["pause", "build", "restore"]),
         ("stopped-build-error", 65, ["build"]),
@@ -239,6 +256,10 @@ def test_watchtower_returns_to_its_prior_state_after_release_attempt(release_fix
     )
     assert result.returncode == exit_code, result.stdout + result.stderr
     assert trace.read_text().splitlines() == ["ssh", "fetch", "probe", *steps]
+    if state in ("login-redirect", "login-down"):
+        assert "did not return HTTP 200" in result.stderr
+    if state == "worker-down":
+        assert "worker did not respond" in result.stderr
     if state == "restore-error":
         assert "could not restore Watchtower" in result.stderr
     if state == "dirty-before-build":

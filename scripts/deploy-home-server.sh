@@ -143,9 +143,9 @@ echo "== flask db upgrade (fresh image; fails loudly on drift) =="
 ssh "$HOST" "cd $COMPOSE_DIR && set -a && source .env && set +a && \
   docker compose run --rm -T flask_app flask db upgrade"
 
-echo "== compose up -d --no-deps --force-recreate =="
+echo "== recreate Wishlist services and wait for readiness =="
 ssh "$HOST" "cd $COMPOSE_DIR && set -a && source .env && set +a && \
-  docker compose up -d --no-deps --force-recreate flask_app celery_worker beat"
+  docker compose up -d --no-deps --force-recreate --wait --wait-timeout 120 flask_app celery_worker beat"
 
 # ---- 7. Restore Watchtower if we paused it ----------------------------------
 if [[ "$watchtower_running" == watchtower ]]; then
@@ -156,8 +156,17 @@ fi
 
 # ---- 8. Smoke verify --------------------------------------------------------
 echo "== smoke: /login returns 200; worker pings =="
-ssh "$HOST" "curl -s -o /dev/null -w 'login:%{http_code}\n' http://localhost:5000/login"
-ssh "$HOST" "docker exec celery_worker celery -A celery_app inspect ping || echo 'worker ping failed'"
+if ! login_check=$(ssh "$HOST" "curl -fsS --max-time 8 -o /dev/null -w 'login:%{http_code}' http://127.0.0.1:5000/login") ||
+   [[ "$login_check" != 'login:200' ]]; then
+  echo '!! Wishlist origin did not return HTTP 200 after restart' >&2
+  exit 1
+fi
+echo "$login_check"
+if ! ssh "$HOST" "cd $COMPOSE_DIR && docker compose exec -T celery_worker celery -A celery_app inspect --timeout 8 ping >/dev/null"; then
+  echo '!! Wishlist worker did not respond after restart' >&2
+  exit 1
+fi
+echo 'Wishlist worker responded.'
 
 echo "== authenticated API smoke =="
 ssh "$HOST" "bash -s" <<'REMOTE'

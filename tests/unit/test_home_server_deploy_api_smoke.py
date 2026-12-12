@@ -45,6 +45,8 @@ def test_deploy_api_smoke_is_private_and_cleans_up(
 set -eu
 if [[ "$2" == "bash -s" ]]; then
   HOME="$FAKE_REMOTE_HOME" bash -s
+elif [[ "$2" == *"login:%{http_code}"* ]]; then
+  echo login:200
 elif [[ "$2" == bash && "${3:-}" == -s && "${4:-}" == -- ]]; then
   # Preflight validation is covered by the fake-Git tests. This fixture only
   # runs the real smoke code, not the production setup or release steps.
@@ -144,7 +146,13 @@ def test_smoke_real_api_revokes_temporary_session(tmp_path, live_server, browser
     ssh = tools / "ssh"
     ssh.write_text("""#!/bin/bash
 set -eu
-if [[ "$2" == 'bash -s' ]]; then HOME="$FIXTURE_HOME" bash -s; else cat >/dev/null; fi
+if [[ "$2" == 'bash -s' ]]; then
+  HOME="$FIXTURE_HOME" bash -s
+elif [[ "$2" == *"login:%{http_code}"* ]]; then
+  echo login:200
+else
+  cat >/dev/null
+fi
 """)
     ssh.chmod(0o755)
     curl = tools / "curl"

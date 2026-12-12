@@ -29,7 +29,7 @@ again before building. Do not substitute a newer main revision without checking
 it first. If the script pauses Watchtower, it restores it on normal exit or a
 recoverable failure; it leaves an initially stopped Watchtower stopped.
 
-The full deploy helper checks a temporary API session via `/api/v1/me` and then revokes it. It does not fetch gift records or log the login response. Set `WISHLIST_API_SMOKE_EMAIL` in the host environment to override the existing smoke account.
+The full deploy helper waits for the services to start, requires an HTTP 200 from the origin login, and requires the worker to answer. It stops and reports a failure if any of those checks fail. It then checks a temporary API session via `/api/v1/me` and then revokes it. It does not fetch gift records or log the login response. Set `WISHLIST_API_SMOKE_EMAIL` in the host environment to override the existing smoke account.
 
 ## Facts established so far
 
