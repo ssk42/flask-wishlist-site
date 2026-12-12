@@ -70,13 +70,35 @@ REMOTE
 if [[ "$SKIP_BACKUP" == "1" ]]; then
   echo "== skipping backup (--skip-backup) =="
 else
-  STAMP="$(date +%F-%H%M)"
-  echo "== pg_dump backup → ~/wishlist-backup-${STAMP}.sql =="
-  # The compose service is `db` (container postgres_db); creds in .env.
-  ssh "$HOST" "cd $COMPOSE_DIR && set -a && source .env && set +a && \
-    docker compose exec -T db pg_dump -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\" \
-    > ~/wishlist-backup-${STAMP}.sql"
-  ssh "$HOST" "test -s ~/wishlist-backup-${STAMP}.sql && echo 'backup ok' || { echo '!! empty backup — stop'; exit 1; }"
+  echo "== creating a private, uniquely named database backup =="
+  ssh "$HOST" 'bash -s -- backup' <<'REMOTE'
+    set -euo pipefail
+    umask 077
+    cd "$HOME/home-server"
+    set -a
+    source .env
+    set +a
+
+    stamp=$(date -u +%Y%m%dT%H%M%SZ)
+    pending=$(mktemp "$HOME/.wishlist-pending-$stamp.XXXXXXXX")
+    cleanup_backup() {
+      rm -f -- "$pending"
+    }
+    trap cleanup_backup EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
+    docker compose exec -T db pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" > "$pending"
+    if [[ ! -s "$pending" ]]; then
+      echo '!! empty database backup; release stopped before containers changed' >&2
+      exit 1
+    fi
+    # Publish the completed dump without overwriting an earlier backup.
+    backup="$HOME/wishlist-backup-$stamp.${pending##*.}.sql"
+    ln -- "$pending" "$backup"
+    printf 'Database backup verified: %s\n' "$backup"
+REMOTE
 fi
 
 # ---- 3. Record the pre-deploy revision for diagnostics ----------------------
@@ -143,9 +165,9 @@ echo "== flask db upgrade (fresh image; fails loudly on drift) =="
 ssh "$HOST" "cd $COMPOSE_DIR && set -a && source .env && set +a && \
   docker compose run --rm -T flask_app flask db upgrade"
 
-echo "== compose up -d --no-deps --force-recreate =="
+echo "== recreate Wishlist services and wait for readiness =="
 ssh "$HOST" "cd $COMPOSE_DIR && set -a && source .env && set +a && \
-  docker compose up -d --no-deps --force-recreate flask_app celery_worker beat"
+  docker compose up -d --no-deps --force-recreate --wait --wait-timeout 120 flask_app celery_worker beat"
 
 # ---- 7. Restore Watchtower if we paused it ----------------------------------
 if [[ "$watchtower_running" == watchtower ]]; then
@@ -156,8 +178,17 @@ fi
 
 # ---- 8. Smoke verify --------------------------------------------------------
 echo "== smoke: /login returns 200; worker pings =="
-ssh "$HOST" "curl -s -o /dev/null -w 'login:%{http_code}\n' http://localhost:5000/login"
-ssh "$HOST" "docker exec celery_worker celery -A celery_app inspect ping || echo 'worker ping failed'"
+if ! login_check=$(ssh "$HOST" "curl -fsS --max-time 8 -o /dev/null -w 'login:%{http_code}' http://127.0.0.1:5000/login") ||
+   [[ "$login_check" != 'login:200' ]]; then
+  echo '!! Wishlist origin did not return HTTP 200 after restart' >&2
+  exit 1
+fi
+echo "$login_check"
+if ! ssh "$HOST" "cd $COMPOSE_DIR && docker compose exec -T celery_worker celery -A celery_app inspect --timeout 8 ping >/dev/null"; then
+  echo '!! Wishlist worker did not respond after restart' >&2
+  exit 1
+fi
+echo 'Wishlist worker responded.'
 
 echo "== authenticated API smoke =="
 ssh "$HOST" "bash -s" <<'REMOTE'

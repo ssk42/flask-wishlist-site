@@ -43,17 +43,22 @@ set -eu
 [[ "$1" == steve@hp-server ]]
 shift
 if [[ "$*" == "echo ok" ]]; then echo 'ssh' >> "$RELEASE_TRACE"; exit 0; fi
+if [[ "$1" == 'bash -s -- backup' ]]; then
+  echo 'backup' >> "$RELEASE_TRACE"
+  if [[ "$RELEASE_SCENARIO" == pinned ]]; then
+    cat >/dev/null
+    echo 'fixture stopped at database backup' >&2
+    exit 71
+  fi
+  HOME="$FAKE_REMOTE_HOME" bash -s -- backup
+  exit $?
+fi
 if [[ "$1" == bash && "$2" == -s && "$3" == -- ]]; then
   shift 3
   HOME="$FAKE_REMOTE_HOME" bash -s -- "$@"
   exit $?
 fi
 case "$1" in
-  *'pg_dump'*)
-    echo 'backup' >> "$RELEASE_TRACE"
-    echo 'fixture stopped at database backup' >&2
-    exit 71
-    ;;
   *'flask db current'*|*'flask db heads'*) exit 0 ;;
   *'docker compose ps --status running --services watchtower'*)
     echo 'probe' >> "$RELEASE_TRACE"
@@ -80,6 +85,7 @@ case "$1" in
     ;;
   *'docker compose up -d --no-deps --force-recreate'*)
     echo 'up' >> "$RELEASE_TRACE"
+    [[ "$1" == *'--wait --wait-timeout 120'* ]] || exit 73
     if [[ "$RELEASE_SCENARIO" == restart-error ]]; then exit 67; fi
     ;;
   *'docker compose start watchtower'*)
@@ -88,7 +94,20 @@ case "$1" in
     ;;
   *'login:%{http_code}'*)
     echo 'post-release' >> "$RELEASE_TRACE"
-    exit 72
+    [[ "$1" == *'--max-time 8'* ]] || exit 73
+    case "$RELEASE_SCENARIO" in
+      login-redirect) echo login:302 ;;
+      login-down) exit 22 ;;
+      *) echo login:200 ;;
+    esac
+    ;;
+  *'celery -A celery_app inspect --timeout 8 ping'*)
+    echo 'worker-ping' >> "$RELEASE_TRACE"
+    if [[ "$RELEASE_SCENARIO" == worker-down ]]; then exit 69; fi
+    ;;
+  'bash -s')
+    echo 'auth-smoke' >> "$RELEASE_TRACE"
+    cat >/dev/null
     ;;
   *) printf 'unexpected remote command: %s\\n' "$1" >&2; exit 73 ;;
 esac
@@ -123,6 +142,14 @@ exec "$REAL_GIT" "$@"
     docker = tools / "docker"
     docker.write_text("""#!/bin/bash
 set -eu
+if [[ "$*" == 'compose exec -T db pg_dump -U fixture-user fixture-db' ]]; then
+  echo 'dump' >> "$RELEASE_TRACE"
+  case "$RELEASE_SCENARIO" in
+    backup-empty) exit 0 ;;
+    backup-interrupted) echo "partial fixture output"; exit 87 ;;
+    *) echo "verified fixture dump"; exit 0 ;;
+  esac
+fi
 [[ "$*" == 'compose build flask_app celery_worker beat' ]]
 echo 'build' >> "$RELEASE_TRACE"
 case "$RELEASE_SCENARIO" in
@@ -216,8 +243,11 @@ def test_deploy_pin_controls_checkout_before_database_or_containers(release_fixt
 @pytest.mark.parametrize(
     ("state", "exit_code", "steps"),
     [
-        ("running", 72, ["pause", "build", "migrate", "up", "restore", "post-release"]),
-        ("initially-stopped", 72, ["build", "migrate", "up", "post-release"]),
+        ("running", 0, ["pause", "build", "migrate", "up", "restore", "post-release", "worker-ping", "auth-smoke"]),
+        ("initially-stopped", 0, ["build", "migrate", "up", "post-release", "worker-ping", "auth-smoke"]),
+        ("login-redirect", 1, ["pause", "build", "migrate", "up", "restore", "post-release"]),
+        ("login-down", 1, ["pause", "build", "migrate", "up", "restore", "post-release"]),
+        ("worker-down", 1, ["pause", "build", "migrate", "up", "restore", "post-release", "worker-ping"]),
         ("stop-error", 64, ["pause", "restore"]),
         ("build-error", 65, ["pause", "build", "restore"]),
         ("stopped-build-error", 65, ["build"]),
@@ -239,6 +269,10 @@ def test_watchtower_returns_to_its_prior_state_after_release_attempt(release_fix
     )
     assert result.returncode == exit_code, result.stdout + result.stderr
     assert trace.read_text().splitlines() == ["ssh", "fetch", "probe", *steps]
+    if state in ("login-redirect", "login-down"):
+        assert "did not return HTTP 200" in result.stderr
+    if state == "worker-down":
+        assert "worker did not respond" in result.stderr
     if state == "restore-error":
         assert "could not restore Watchtower" in result.stderr
     if state == "dirty-before-build":
@@ -246,3 +280,37 @@ def test_watchtower_returns_to_its_prior_state_after_release_attempt(release_fix
         assert (checkout / "local-draft.txt").exists()
     if state == "changed-before-build":
         assert "changed before the build" in result.stderr
+
+
+
+@pytest.mark.parametrize("state", ["backup-healthy", "backup-empty", "backup-interrupted"])
+def test_database_backup_is_private_and_never_overwrites_previous_dump(release_fixture, state):
+    _, checkout, _, candidate, trace, env = release_fixture
+    env["RELEASE_SCENARIO"] = state
+    fixture_home = checkout.parent.parent
+    (checkout.parent / ".env").write_text("POSTGRES_USER=fixture-user\nPOSTGRES_DB=fixture-db\n")
+    earlier = fixture_home / "wishlist-backup-earlier.sql"
+    earlier.write_text("keep this verified backup")
+
+    for _ in range(2):
+        run = subprocess.run(
+            ["bash", str(SCRIPT), "--expected-main", candidate],
+            env=env, capture_output=True, text=True, timeout=15,
+        )
+        assert not list(fixture_home.glob(".wishlist-pending-*"))
+        assert earlier.read_text() == "keep this verified backup"
+        if state == "backup-healthy":
+            assert run.returncode == 0, run.stderr
+            assert "Database backup verified" in run.stdout
+        else:
+            assert run.returncode != 0
+            assert "Database backup verified" not in run.stdout
+
+    new_backups = set(fixture_home.glob("wishlist-backup-*.sql")) - {earlier}
+    if state == "backup-healthy":
+        assert len(new_backups) == 2
+        assert all(f.read_text() == "verified fixture dump\n" for f in new_backups)
+        assert all(f.stat().st_mode & 0o777 == 0o600 for f in new_backups)
+    else:
+        assert not new_backups
+        assert "probe" not in trace.read_text()
