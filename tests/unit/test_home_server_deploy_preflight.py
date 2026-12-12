@@ -1,4 +1,4 @@
-"""Exercise the home-server deploy's checkout guard using a fake SSH transport."""
+"""The home-server deploy only advances to a checked release."""
 
 import os
 from pathlib import Path
@@ -10,44 +10,239 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "deploy-home-server.sh"
 
 
-@pytest.mark.parametrize("state", ["clean", "dirty", "hidden-untracked", "missing", "not-a-repo"])
-def test_deploy_stops_before_fetch_if_checkout_cannot_be_verified(tmp_path, state):
+def _git(cwd, *args):
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _commit(repo, content):
+    (repo / "release.txt").write_text(content)
+    _git(repo, "add", "release.txt")
+    _git(repo, "-c", "user.name=Release fixture", "-c", "user.email=release@example.invalid", "commit", "-qm", content)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def release_fixture(tmp_path):
+    upstream = tmp_path / "upstream"
+    upstream.mkdir()
+    _git(upstream, "init", "-qb", "main")
+    old = _commit(upstream, "old")
     remote_home = tmp_path / "remote"
     checkout = remote_home / "home-server" / "flask-app"
-    if state != "missing":
-        checkout.mkdir(parents=True)
-    if state in ("clean", "dirty", "hidden-untracked"):
-        subprocess.run(["git", "init", "-q", str(checkout)], check=True)
-    if state == "hidden-untracked":
-        subprocess.run(["git", "-C", str(checkout), "config", "status.showUntrackedFiles", "no"], check=True)
-    if state in ("dirty", "hidden-untracked"):
-        (checkout / "untracked.txt").write_text("synthetic fixture")
+    checkout.parent.mkdir(parents=True)
+    _git(tmp_path, "clone", "-q", str(upstream), str(checkout))
+    candidate = _commit(upstream, "candidate")
 
     tools = tmp_path / "bin"
     tools.mkdir()
+    trace = tmp_path / "trace"
+    trace.touch()
     ssh = tools / "ssh"
     ssh.write_text("""#!/bin/bash
 set -eu
-case "$2" in
-    'echo ok') exit 0 ;;
-    *'git status --porcelain'*) HOME="$FAKE_REMOTE_HOME" bash -c "$2" ;;
-    *'git fetch origin'*) echo 'mock fetch reached' >&2; exit 71 ;;
-    *) echo 'unexpected SSH command' >&2; exit 73 ;;
+[[ "$1" == steve@hp-server ]]
+shift
+if [[ "$*" == "echo ok" ]]; then echo 'ssh' >> "$RELEASE_TRACE"; exit 0; fi
+if [[ "$1" == bash && "$2" == -s && "$3" == -- ]]; then
+  shift 3
+  HOME="$FAKE_REMOTE_HOME" bash -s -- "$@"
+  exit $?
+fi
+case "$1" in
+  *'pg_dump'*)
+    echo 'backup' >> "$RELEASE_TRACE"
+    echo 'fixture stopped at database backup' >&2
+    exit 71
+    ;;
+  *'flask db current'*|*'flask db heads'*) exit 0 ;;
+  *'docker compose ps --status running --services watchtower'*)
+    echo 'probe' >> "$RELEASE_TRACE"
+    case "$RELEASE_SCENARIO" in
+      initially-stopped|stopped-build-error) ;;
+      unknown-state) echo unexpected ;;
+      *) echo watchtower ;;
+    esac
+    ;;
+  *'docker compose stop watchtower'*)
+    echo 'pause' >> "$RELEASE_TRACE"
+    case "$RELEASE_SCENARIO" in
+      stop-error) exit 64 ;;
+      dirty-before-build) touch "$FAKE_REMOTE_HOME/home-server/flask-app/local-draft.txt" ;;
+      changed-before-build) "$REAL_GIT" -C "$FAKE_REMOTE_HOME/home-server/flask-app" checkout -q HEAD^ ;;
+    esac
+    ;;
+  *'docker compose build flask_app celery_worker beat'*)
+    HOME="$FAKE_REMOTE_HOME" bash -c "$1"
+    ;;
+  *'docker compose run --rm -T flask_app flask db upgrade'*)
+    echo 'migrate' >> "$RELEASE_TRACE"
+    if [[ "$RELEASE_SCENARIO" == migration-error ]]; then exit 66; fi
+    ;;
+  *'docker compose up -d --no-deps --force-recreate'*)
+    echo 'up' >> "$RELEASE_TRACE"
+    if [[ "$RELEASE_SCENARIO" == restart-error ]]; then exit 67; fi
+    ;;
+  *'docker compose start watchtower'*)
+    echo 'restore' >> "$RELEASE_TRACE"
+    if [[ "$RELEASE_SCENARIO" == restore-error ]]; then exit 68; fi
+    ;;
+  *'login:%{http_code}'*)
+    echo 'post-release' >> "$RELEASE_TRACE"
+    exit 72
+    ;;
+  *) printf 'unexpected remote command: %s\\n' "$1" >&2; exit 73 ;;
 esac
 """)
     ssh.chmod(0o755)
+    git_shim = tools / "git"
+    git_shim.write_text("""#!/bin/bash
+set -eu
+if [[ "$*" == "remote get-url origin" ]]; then
+  if [[ "${RELEASE_SCENARIO:-}" == wrong-origin ]]; then
+    echo https://github.com/example/unrelated.git
+  else
+    echo https://github.com/ssk42/flask-wishlist-site.git
+  fi
+  exit 0
+fi
+if [[ "$1" == fetch ]]; then
+  echo 'fetch' >> "$RELEASE_TRACE"
+  "$REAL_GIT" "$@"
+  if [[ "${RELEASE_SCENARIO:-}" == dirty-during-fetch ]]; then
+    printf 'keep me\\n' > added-during-fetch.txt
+  fi
+  if [[ "${RELEASE_SCENARIO:-}" == moved-during-fetch ]]; then
+    "$REAL_GIT" switch -qc moving-branch
+  fi
+  exit 0
+fi
+exec "$REAL_GIT" "$@"
+""")
+    git_shim.chmod(0o755)
+
+    docker = tools / "docker"
+    docker.write_text("""#!/bin/bash
+set -eu
+[[ "$*" == 'compose build flask_app celery_worker beat' ]]
+echo 'build' >> "$RELEASE_TRACE"
+case "$RELEASE_SCENARIO" in
+  build-error|stopped-build-error|restore-error) exit 65 ;;
+esac
+""")
+    docker.chmod(0o755)
+
+    real_git = subprocess.check_output(["which", "git"], text=True).strip()
     env = {
         **os.environ,
         "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
         "FAKE_REMOTE_HOME": str(remote_home),
+        "REAL_GIT": real_git,
+        "RELEASE_TRACE": str(trace),
+        # Git in the fixture reads only temporary repositories and never a real remote.
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
     }
-    result = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=10)
-    if state == "clean":
+    return upstream, checkout, old, candidate, trace, env
+
+
+@pytest.mark.parametrize(
+    "args",
+    [[], ["--expected-main"], ["--expected-main", "main"], ["--expected-main", "a" * 39],
+     ["--expected-main", "a" * 40, "--expected-main", "b" * 40]],
+)
+def test_requires_one_full_sha_before_attempting_ssh(release_fixture, args):
+    _, _, _, _, trace, env = release_fixture
+    result = subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 2
+    assert "--expected-main" in result.stderr
+    assert trace.read_text() == ""
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        "pinned", "dirty", "hidden-untracked", "missing", "not-a-repo", "wrong-origin",
+        "different-branch", "origin-advanced", "non-fast-forward", "dirty-during-fetch", "moved-during-fetch",
+    ],
+)
+def test_deploy_pin_controls_checkout_before_database_or_containers(release_fixture, state):
+    upstream, checkout, old, candidate, trace, env = release_fixture
+    if state == "hidden-untracked":
+        _git(checkout, "config", "status.showUntrackedFiles", "no")
+    if state in ("dirty", "hidden-untracked"):
+        (checkout / "untracked.txt").write_text("synthetic work to keep")
+    if state == "missing":
+        checkout.rename(checkout.with_name("preserved-checkout"))
+    if state == "not-a-repo":
+        (checkout / ".git").rename(checkout / "saved-dotgit")
+    if state == "different-branch":
+        _git(checkout, "switch", "-qc", "not-main")
+    if state == "origin-advanced":
+        _commit(upstream, "unreviewed")
+    if state == "non-fast-forward":
+        old = _commit(checkout, "local differs")
+    env["RELEASE_SCENARIO"] = state
+
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "--expected-main", candidate],
+        env=env, capture_output=True, text=True, timeout=10,
+    )
+    events = trace.read_text().splitlines()
+    if state == "pinned":
         assert result.returncode == 71
-        assert "mock fetch reached" in result.stderr
-    else:
-        assert result.returncode != 0
-        assert "mock fetch reached" not in result.stderr
-        assert "unexpected SSH command" not in result.stderr
-        if state in ("dirty", "hidden-untracked"):
-            assert "dirty worktree" in result.stderr
+        assert "Verified release checkout:" in result.stdout
+        assert events == ["ssh", "fetch", "backup"]
+        assert _git(checkout, "rev-parse", "HEAD") == candidate
+        return
+
+    assert result.returncode != 0
+    assert "Verified release checkout:" not in result.stdout
+    assert "backup" not in events
+    assert "unexpected remote command" not in result.stderr
+    should_fetch = state in ("origin-advanced", "non-fast-forward", "dirty-during-fetch", "moved-during-fetch")
+    assert ("fetch" in events) == should_fetch
+    if state not in ("missing", "not-a-repo"):
+        assert _git(checkout, "rev-parse", "HEAD") == old
+    if state in ("dirty", "hidden-untracked"):
+        assert "dirty worktree" in result.stderr
+        assert (checkout / "untracked.txt").read_text() == "synthetic work to keep"
+    if state == "origin-advanced":
+        assert "origin main differs from the checked release" in result.stderr
+    if state == "dirty-during-fetch":
+        assert "became dirty during fetch" in result.stderr
+        assert (checkout / "added-during-fetch.txt").read_text() == "keep me\n"
+
+
+@pytest.mark.parametrize(
+    ("state", "exit_code", "steps"),
+    [
+        ("running", 72, ["pause", "build", "migrate", "up", "restore", "post-release"]),
+        ("initially-stopped", 72, ["build", "migrate", "up", "post-release"]),
+        ("stop-error", 64, ["pause", "restore"]),
+        ("build-error", 65, ["pause", "build", "restore"]),
+        ("stopped-build-error", 65, ["build"]),
+        ("migration-error", 66, ["pause", "build", "migrate", "restore"]),
+        ("restart-error", 67, ["pause", "build", "migrate", "up", "restore"]),
+        ("restore-error", 65, ["pause", "build", "restore"]),
+        ("unknown-state", 1, []),
+        ("dirty-before-build", 1, ["pause", "restore"]),
+        ("changed-before-build", 1, ["pause", "restore"]),
+    ],
+)
+def test_watchtower_returns_to_its_prior_state_after_release_attempt(release_fixture, state, exit_code, steps):
+    _, checkout, _, candidate, trace, env = release_fixture
+    env["RELEASE_SCENARIO"] = state
+    # This entirely mocked run does not have a database or credentials.
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "--expected-main", candidate, "--skip-backup"],
+        env=env, capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == exit_code, result.stdout + result.stderr
+    assert trace.read_text().splitlines() == ["ssh", "fetch", "probe", *steps]
+    if state == "restore-error":
+        assert "could not restore Watchtower" in result.stderr
+    if state == "dirty-before-build":
+        assert "became dirty before the build" in result.stderr
+        assert (checkout / "local-draft.txt").exists()
+    if state == "changed-before-build":
+        assert "changed before the build" in result.stderr
