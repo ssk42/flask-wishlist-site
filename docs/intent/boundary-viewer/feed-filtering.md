@@ -28,7 +28,9 @@ relationship query for every item. Owner visibility remains enforced by existing
 presentation and summary rules.
 
 The all-items export eagerly loads each item's owner in its item query. Its
-active-item scope, columns, and values remain unchanged.
+active-item scope, columns, and values remain unchanged. Both Excel exports
+are written to a request-local in-memory buffer and returned as attachments.
+No workbook depends on the process working directory or a shared file.
 
 Core model cleanup preserves table names, column types, nullability, defaults,
 indexes, constraints, relationship names, cascade behavior, and import paths.

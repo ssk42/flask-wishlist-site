@@ -1,14 +1,14 @@
 """Dashboard blueprint for home page and general exports."""
 
 import datetime
-import pandas as pd
-from flask import Blueprint, render_template, send_file
+from flask import Blueprint, render_template
 from flask_login import current_user, login_required
 from sqlalchemy.orm import joinedload
 from extensions import cache
 
 from models import Item, Event
 from services.navigation_counts import claim_summary
+from services.wishlist_exports import excel_download
 
 bp = Blueprint('dashboard', __name__)
 
@@ -70,10 +70,4 @@ def export_items():
         'Price': [item.price for item in items],
         'Year': [item.year for item in items]
     }
-    df = pd.DataFrame(data)
-
-    # Convert DataFrame to Excel
-    filename = 'allWishlistItems.xlsx'
-    df.to_excel(filename, index=False)
-
-    return send_file(filename, as_attachment=True)
+    return excel_download(data, 'allWishlistItems.xlsx')
