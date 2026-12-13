@@ -115,10 +115,16 @@ fi
 # (it fails loudly on drift/multiple heads). Running it against the OLD running
 # container would be meaningless — migrations/ is baked into the image.
 echo "== pre-deploy alembic revisions (diagnostic) =="
-ssh "$HOST" "cd $APP_DIR && export FLASK_APP=app.py && \
-  docker compose exec -T flask_app flask db current 2>&1 | tail -1" || true
-ssh "$HOST" "cd $APP_DIR && export FLASK_APP=app.py && \
-  docker compose exec -T flask_app flask db heads 2>&1 | tail -1" || true
+revision_line='[0-9a-f]{12}( \(head\))?'
+revision_lines="^${revision_line}("$'\n'"${revision_line})*$"
+for action in current heads; do
+  if revisions=$(ssh "$HOST" "cd $COMPOSE_DIR && docker compose exec -T -e FLASK_APP=app.py flask_app flask db $action" </dev/null 2>/dev/null) &&
+     [[ "$revisions" =~ $revision_lines ]]; then
+    printf 'Schema %s: %s\n' "$action" "${revisions//$'\n'/, }"
+  else
+    printf 'Schema %s: unavailable\n' "$action"
+  fi
+done
 
 # ---- 4. Pause Watchtower only if it is running, and always restore it -------
 watchtower_running=$(ssh "$HOST" "cd $COMPOSE_DIR && docker compose ps --status running --services watchtower")

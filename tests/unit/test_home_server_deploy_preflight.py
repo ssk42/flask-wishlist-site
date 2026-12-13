@@ -65,7 +65,18 @@ if [[ "$1" == bash && "$2" == -s && "$3" == -- ]]; then
   exit $?
 fi
 case "$1" in
-  *'flask db current'*|*'flask db heads'*) exit 0 ;;
+  *'flask db current'*|*'flask db heads'*)
+    [[ "$1" == 'cd ~/home-server && docker compose exec -T -e FLASK_APP=app.py flask_app flask db '* ]] || exit 73
+    if [[ "$RELEASE_SCENARIO" == diagnostic-unavailable ]]; then
+      echo 'do not echo raw remote diagnostics' >&2
+      exit 74
+    fi
+    if [[ "$RELEASE_SCENARIO" == diagnostic-unexpected ]]; then
+      echo "do not echo raw remote diagnostics"
+      exit 0
+    fi
+    echo 'f2a4c6e8b1d3 (head)'
+    ;;
   *'docker compose ps --status running --services watchtower'*)
     echo 'probe' >> "$RELEASE_TRACE"
     case "$RELEASE_SCENARIO" in
@@ -324,3 +335,20 @@ def test_database_backup_is_private_and_never_overwrites_previous_dump(release_f
     else:
         assert not new_backups
         assert "probe" not in trace.read_text()
+
+
+@pytest.mark.parametrize("state", ["running", "diagnostic-unavailable", "diagnostic-unexpected"])
+def test_release_reports_schema_from_live_compose_project(release_fixture, state):
+    _, _, _, candidate, trace, env = release_fixture
+    env["RELEASE_SCENARIO"] = state
+    run = subprocess.run(
+        ["bash", str(SCRIPT), "--expected-main", candidate, "--skip-backup"],
+        env=env, capture_output=True, text=True, timeout=10,
+    )
+
+    assert run.returncode == 0, run.stderr
+    assert "migrate" in trace.read_text().splitlines()
+    for revision in ("current", "heads"):
+        expected = "f2a4c6e8b1d3 (head)" if state == "running" else "unavailable"
+        assert f"Schema {revision}: {expected}" in run.stdout
+    assert "do not echo raw remote diagnostics" not in run.stdout + run.stderr
