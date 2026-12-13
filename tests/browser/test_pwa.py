@@ -131,3 +131,45 @@ def test_existing_static_only_worker_cannot_supply_the_new_offline_page(browser,
         expect(page.get_by_text("Legacy static worker fixture")).to_have_count(0)
     finally:
         context.close()
+
+
+def test_offline_worker_does_not_serve_the_offline_page_for_api_or_forms(browser, disconnectable_server):
+    from playwright.sync_api import Error
+
+    origin, disconnected, _ = disconnectable_server
+    context = browser.new_context(service_workers="allow")
+    context.route("https://**/*", lambda route: route.abort())
+    try:
+        page = context.new_page()
+        page.goto(f"{origin}/login")
+        page.wait_for_function(
+            "() => navigator.serviceWorker.controller?.scriptURL.endsWith('/wishlist-offline-worker.js')",
+            timeout=15000,
+        )
+        # The worker must pass through an online API navigation as well.
+        api_page = context.new_page()
+        response = api_page.goto(f"{origin}/api/v1/me")
+        assert response.status == 401
+        assert "text/html" not in response.headers["content-type"]
+
+        # An API URL typed into the address bar has navigation mode. It must
+        # still fail as an API request, rather than serving a public HTML page.
+        disconnected.set()
+        with pytest.raises(Error):
+            api_page.goto(f"{origin}/api/v1/me", timeout=5000)
+        # A programmatic form remains a real browser POST navigation, not a
+        # JS fetch, so it reaches the worker's method-filtering path.
+        with page.expect_event(
+            "requestfailed", lambda request: request.method == "POST" and request.url == f"{origin}/login",
+            timeout=5000,
+        ) as failed:
+            page.evaluate("""() => {
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.action = '/login';
+                document.body.appendChild(form);
+                form.submit();
+            }""")
+        assert failed.value.is_navigation_request()
+    finally:
+        context.close()
