@@ -360,3 +360,25 @@ def test_join_split_own_item_rejected(client, app, login, item):
 
     with app.app_context():
         assert Contribution.query.filter_by(item_id=item.id).count() == 0
+
+
+@pytest.mark.parametrize("status", ["Available", "Splitting", "Claimed", "Purchased"])
+def test_split_coordination_is_not_available_to_the_gift_owner(client, login, item, status):
+    item.status = status
+    db.session.commit()
+
+    response = client.get(f"/items/{item.id}/split-modal")
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("status", "action"), [("Available", b"Start Split"), ("Splitting", b"Join Split")]
+)
+def test_givers_can_still_open_split_coordination(client, login, item, other_user, status, action):
+    item.user_id = other_user
+    item.status = status
+    db.session.commit()
+
+    response = client.get(f"/items/{item.id}/split-modal")
+    assert response.status_code == 200
+    assert action in response.data

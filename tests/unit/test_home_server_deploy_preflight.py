@@ -50,7 +50,13 @@ if [[ "$1" == 'bash -s -- backup' ]]; then
     echo 'fixture stopped at database backup' >&2
     exit 71
   fi
-  HOME="$FAKE_REMOTE_HOME" bash -s -- backup
+  if [[ "$RELEASE_SCENARIO" == backup-silent ]]; then
+    cat >/dev/null
+    exit 0
+  fi
+  # SSH forwards the script as a non-seekable stream, not a heredoc file.
+  set -o pipefail
+  cat | HOME="$FAKE_REMOTE_HOME" bash -s -- backup
   exit $?
 fi
 if [[ "$1" == bash && "$2" == -s && "$3" == -- ]]; then
@@ -144,6 +150,8 @@ exec "$REAL_GIT" "$@"
 set -eu
 if [[ "$*" == 'compose exec -T db pg_dump -U fixture-user fixture-db' ]]; then
   echo 'dump' >> "$RELEASE_TRACE"
+  # Compose can consume stdin even with -T; the dump has no input.
+  cat >/dev/null
   case "$RELEASE_SCENARIO" in
     backup-empty) exit 0 ;;
     backup-interrupted) echo "partial fixture output"; exit 87 ;;
@@ -283,7 +291,7 @@ def test_watchtower_returns_to_its_prior_state_after_release_attempt(release_fix
 
 
 
-@pytest.mark.parametrize("state", ["backup-healthy", "backup-empty", "backup-interrupted"])
+@pytest.mark.parametrize("state", ["backup-healthy", "backup-empty", "backup-interrupted", "backup-silent"])
 def test_database_backup_is_private_and_never_overwrites_previous_dump(release_fixture, state):
     _, checkout, _, candidate, trace, env = release_fixture
     env["RELEASE_SCENARIO"] = state
@@ -305,6 +313,8 @@ def test_database_backup_is_private_and_never_overwrites_previous_dump(release_f
         else:
             assert run.returncode != 0
             assert "Database backup verified" not in run.stdout
+            if state == "backup-silent":
+                assert "did not confirm a completed database backup" in run.stderr
 
     new_backups = set(fixture_home.glob("wishlist-backup-*.sql")) - {earlier}
     if state == "backup-healthy":
