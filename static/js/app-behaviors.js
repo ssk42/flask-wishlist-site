@@ -131,6 +131,7 @@ document.addEventListener('error', function (event) {
 
 // Quick View's claim buttons target the current page's card. On a confirmed
 // update close the dialog and focus the replacement card's trigger.
+// @spec GIV-CLM-025, GIV-CLM-027
 document.addEventListener('DOMContentLoaded', function () {
     var modal = document.getElementById('quickViewModal');
     if (!modal) {
