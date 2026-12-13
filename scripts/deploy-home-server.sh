@@ -115,11 +115,12 @@ fi
 # (it fails loudly on drift/multiple heads). Running it against the OLD running
 # container would be meaningless — migrations/ is baked into the image.
 echo "== pre-deploy alembic revisions (diagnostic) =="
-revision_line='[0-9a-f]{12}( \(head\))?'
-revision_lines="^${revision_line}("$'\n'"${revision_line})*$"
+revision_line='^[0-9a-f]{12}( \(head\))?$'
 for action in current heads; do
-  if revisions=$(ssh "$HOST" "cd $COMPOSE_DIR && docker compose exec -T -e FLASK_APP=app.py flask_app flask db $action" </dev/null 2>/dev/null) &&
-     [[ "$revisions" =~ $revision_lines ]]; then
+  # Flask also writes its startup logs to stdout. Extract revision lines
+  # without reflecting any unrelated stdout or stderr into the release log.
+  if diagnostic=$(ssh "$HOST" "cd $COMPOSE_DIR && docker compose exec -T -e FLASK_APP=app.py flask_app flask db $action" </dev/null 2>/dev/null) &&
+     revisions=$(printf '%s\n' "$diagnostic" | grep -E "$revision_line"); then
     printf 'Schema %s: %s\n' "$action" "${revisions//$'\n'/, }"
   else
     printf 'Schema %s: unavailable\n' "$action"
