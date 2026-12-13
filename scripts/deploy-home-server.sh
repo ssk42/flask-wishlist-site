@@ -71,7 +71,7 @@ if [[ "$SKIP_BACKUP" == "1" ]]; then
   echo "== skipping backup (--skip-backup) =="
 else
   echo "== creating a private, uniquely named database backup =="
-  ssh "$HOST" 'bash -s -- backup' <<'REMOTE'
+  backup_receipt=$(ssh "$HOST" 'bash -s -- backup' <<'REMOTE'
     set -euo pipefail
     umask 077
     cd "$HOME/home-server"
@@ -89,7 +89,8 @@ else
     trap 'exit 130' INT
     trap 'exit 143' TERM
 
-    docker compose exec -T db pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" > "$pending"
+    # Compose must not read the rest of this SSH script from stdin.
+    docker compose exec -T db pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" </dev/null > "$pending"
     if [[ ! -s "$pending" ]]; then
       echo '!! empty database backup; release stopped before containers changed' >&2
       exit 1
@@ -99,6 +100,12 @@ else
     ln -- "$pending" "$backup"
     printf 'Database backup verified: %s\n' "$backup"
 REMOTE
+  )
+  if [[ ! "$backup_receipt" =~ ^Database\ backup\ verified:\ /[^[:cntrl:]]*/wishlist-backup-[0-9]{8}T[0-9]{6}Z\.[a-zA-Z0-9]{8}\.sql$ ]]; then
+    echo '!! remote command did not confirm a completed database backup; release stopped before containers changed' >&2
+    exit 1
+  fi
+  printf '%s\n' "$backup_receipt"
 fi
 
 # ---- 3. Record the pre-deploy revision for diagnostics ----------------------
