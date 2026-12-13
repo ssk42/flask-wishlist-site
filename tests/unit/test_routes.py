@@ -1186,14 +1186,14 @@ def test_unclaim_item_htmx_dashboard_context(client, app, login, user, other_use
     assert b"glass-card" in response.data or b"item-card" in response.data
 
 
-def test_get_split_modal(client, app, login, user):
-    """Test that get_split_modal returns modal HTML for valid item."""
+def test_get_split_modal(client, app, login, other_user):
+    """Test that get_split_modal returns modal HTML to a giver."""
     with app.app_context():
         item = Item(
             description="Split Modal Item",
             status="Available",
             priority="Medium",
-            user_id=user,
+            user_id=other_user,
             price=100.00,
         )
         db.session.add(item)

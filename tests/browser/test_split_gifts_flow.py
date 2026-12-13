@@ -1,6 +1,14 @@
 import pytest
 from playwright.sync_api import Page, expect
 
+def _login_as(page, live_server, name):
+    page.goto(f"{live_server}/login?next=/items")
+    field = page.get_by_label("Your name")
+    field.fill(name)
+    field.press("Enter")
+    expect(page).to_have_url(f"{live_server}/items")
+
+
 def test_split_gift_flow(page: Page, live_server, browser_app):
     """Test the complete flow of splitting a gift."""
     
@@ -36,11 +44,7 @@ def test_split_gift_flow(page: Page, live_server, browser_app):
 
     # 2. Splitter starts the split
     # Login
-    page.goto(f"{live_server}/login")
-    page.fill('input[name="name"]', "Splitter")
-    page.click('button[type="submit"]')
-    # Navigate to Items List where full actions are available
-    page.goto(f"{live_server}/items")
+    _login_as(page, live_server, "Splitter")
     # Scope to the specific card to avoid strict mode violations (modals also contain text)
     item_card = page.locator(f'#item-card-{item_id}')
     expect(item_card.get_by_text("Expensive Gift")).to_be_visible()
@@ -70,12 +74,7 @@ def test_split_gift_flow(page: Page, live_server, browser_app):
     
     # 3. Contributor joins the split
     # Login
-    page.goto(f"{live_server}/login")
-    page.fill('input[name="name"]', "Contributor")
-    page.click('button[type="submit"]')
-    
-    # Ensure we are on the items page
-    page.goto(f"{live_server}/items")
+    _login_as(page, live_server, "Contributor")
     
     # Verify "Join Split" button is visible
     join_btn = item_card.locator("button[data-bs-target*='#splitModal']")
@@ -99,9 +98,7 @@ def test_split_gift_flow(page: Page, live_server, browser_app):
     
     # 4. Owner should see "Available" (Surprise Protection)
     # Login
-    page.goto(f"{live_server}/login")
-    page.fill('input[name="name"]', "Owner")
-    page.click('button[type="submit"]')
+    _login_as(page, live_server, "Owner")
     
     # Ensure we are on the items page to see the item card
     page.goto(f"{live_server}/items")
