@@ -1,7 +1,6 @@
 import sys
 import os
 import threading
-import time
 import gc
 import atexit
 from pathlib import Path
@@ -184,17 +183,17 @@ def login(client, user):
 @pytest.fixture(scope="session")
 def live_server(browser_app):
     """Live server for browser tests - uses browser_app with CSRF enabled."""
-    server = make_server("127.0.0.1", 0, browser_app)
-    thread = threading.Thread(target=server.serve_forever)
-    thread.daemon = True
+    # Multiple browser connections can be open at once, especially on WebKit.
+    # Match the concurrent request handling that production Gunicorn provides.
+    server = make_server("127.0.0.1", 0, browser_app, threaded=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-
-    time.sleep(0.5)
-    port = server.server_address[1]
     try:
-        yield f"http://127.0.0.1:{port}"
+        # make_server has already bound the listening socket.
+        yield f"http://127.0.0.1:{server.server_port}"
     finally:
         server.shutdown()
+        server.server_close()
         thread.join(timeout=5)
 
 

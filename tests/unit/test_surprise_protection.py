@@ -244,6 +244,7 @@ class TestSurpriseProtection:
             )
             db.session.add_all([item1, item2])
             db.session.commit()
+            own_item_id, other_item_id = item1.id, item2.id
 
         # Login as the first user
         login_via_post(client, "test@example.com")
@@ -252,8 +253,8 @@ class TestSurpriseProtection:
         response = client.get("/items", query_string={"status_filter": "Claimed"})
 
         assert response.status_code == 200
-        assert b"User&#39;s Claimed Item" in response.data
-        assert b"Other User&#39;s Claimed Item" in response.data
+        assert f'id="item-card-{own_item_id}"'.encode() not in response.data
+        assert f'id="item-card-{other_item_id}"'.encode() in response.data
         
         # Should not see who claimed their own item
         assert b"Last updated by Other User" not in response.data

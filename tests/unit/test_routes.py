@@ -56,10 +56,10 @@ def test_submit_item_get_returns_blank_form(client, login):
     assert b"Add a new wishlist item" in response.data
 
 
-def test_items_filtered_by_status(client, app, login, user):
+def test_items_filtered_by_status(client, app, login, other_user):
     # @spec VW-FEED-005
     with app.app_context():
-        user_obj = db.session.get(User, user)
+        user_obj = db.session.get(User, other_user)
         available = Item(
             description="Board Game",
             status="Available",

@@ -63,7 +63,7 @@ A clean, inviting landing page for new and returning users.
 | Database | SQLite (dev) / PostgreSQL (prod) |
 | Frontend | Bootstrap 5.3, htmx |
 | Services | Redis (Rate Limiting), Sentry (Monitoring) |
-| Hosting | Heroku |
+| Hosting | Docker Compose (current hosted site); separate Heroku setup |
 | Testing | pytest, Playwright |
 | CI/CD | GitHub Actions |
 
@@ -142,7 +142,11 @@ pytest tests/browser/
 
 ## Deployment
 
-### Heroku
+### Current hosted Wishlist
+
+[The current hosted site](https://gifts.stevereitz.dev) uses the existing home-server Docker Compose project. Start with the [home-server deployment runbook](docs/DEPLOY_HOME_SERVER.md); verify the serving host, clean checkout, exact main commit, and its CI checks before making changes. The Heroku workflow does not deploy this host.
+
+### Separate Heroku setup
 
 ```bash
 # Login to Heroku
@@ -165,9 +169,9 @@ heroku config:set FAMILY_PASSWORD=your-secure-shared-password
 heroku addons:create heroku-redis:mini
 ```
 
-### Database Backups
+### Heroku database backups
 
-Daily automated backups are scheduled at 02:00 UTC.
+These commands are for the separate Heroku app, not the current home server. Check the live backup schedule instead of assuming one is configured.
 
 ```bash
 # View backup schedule
@@ -183,7 +187,7 @@ heroku pg:backups --app reitz-wishlist
 heroku pg:backups:restore b001 DATABASE_URL --app reitz-wishlist
 ```
 
-The `Procfile` handles automatic database migrations on each deploy.
+The Procfile release migration is disabled. For a separately approved Heroku rollout, follow that deployment’s explicit migration and backup procedure; do not assume the deploy runs migrations automatically.
 
 ## Project Structure
 
