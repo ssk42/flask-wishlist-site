@@ -29,10 +29,8 @@ class SessionFilterManager:
         # Use filters['user_filter'], filters['status_filter'], etc.
     """
 
-    FILTER_KEYS = [
-        'user_filter', 'status_filter', 'priority_filter',
-        'event_filter', 'q', 'sort_by', 'sort_order'
-    ]
+    VISIBILITY_FILTER_KEYS = ('user_filter', 'status_filter', 'priority_filter', 'event_filter', 'q')
+    FILTER_KEYS = [*VISIBILITY_FILTER_KEYS, 'sort_by', 'sort_order']
 
     DEFAULT_SORT_BY = 'priority'
     DEFAULT_SORT_ORDER = 'asc'
@@ -65,6 +63,10 @@ class SessionFilterManager:
             self.request.args.get(key)
             for key in self.FILTER_KEYS
         )
+
+    def has_saved_visibility_filters(self):
+        """Whether the saved list can exclude items, ignoring sort preferences."""
+        return any(session.get(key) for key in self.VISIBILITY_FILTER_KEYS)
 
     def save_from_request(self):
         """Save filter values from request args to session."""
