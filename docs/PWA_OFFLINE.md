@@ -19,3 +19,8 @@ The browser regression denies the separate public HTML asset, loads a
 synthetic signed-in list, interrupts the local connection, and verifies the
 fallback, retry, and empty Cache Storage. A second test checks that the old
 static-only registration and its legacy cache cannot supply the root fallback.
+
+The signed-in Add and Edit regressions also exercise the real form POST with
+the root worker in control and metadata paused on the local HTTP server.
+They check that saving either before or after metadata arrives preserves the
+manual description, price, and category, without writing to Cache Storage.
