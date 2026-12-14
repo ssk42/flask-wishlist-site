@@ -37,6 +37,9 @@ def test_earlier_claim_does_not_disturb_second_dialog(
     dialog = page.get_by_role("dialog", name="Gift quick view")
     first_card.get_by_title("Quick View").click()
     expect(dialog.get_by_role("heading", name="Earlier gift")).to_be_visible()
+    # Bootstrap moves focus only after the opening transition finishes. It
+    # ignores dismissals during that transition, even when content has arrived.
+    expect(dialog).to_be_focused()
     post = f"/claim_item/{first_id}"
     # The original button detaches when the next gift loads. Track its
     # XHR completion even though events from the old button may not bubble.
