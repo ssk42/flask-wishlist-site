@@ -25,3 +25,23 @@ def test_database_url_conversion(monkeypatch, tmp_path):
         if hasattr(module, "db"):
             with module.app.app_context():
                 module.db.session.remove()
+
+
+def test_root_static_assets_work_from_a_separate_working_directory(monkeypatch, tmp_path):
+    from app import create_app
+    from models import db
+
+    monkeypatch.setenv("FLASK_ENV", "testing")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'fixtures.sqlite'}")
+    monkeypatch.chdir(tmp_path)
+    app = create_app()
+
+    try:
+        response = app.test_client().get("/css/main.css")
+        assert response.status_code == 200
+        assert response.mimetype == "text/css"
+        assert response.data == (Path(app.static_folder) / "css" / "main.css").read_bytes()
+    finally:
+        with app.app_context():
+            db.session.remove()
+            db.engine.dispose()
