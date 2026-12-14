@@ -27,7 +27,7 @@ struct ItemEditView: View {
     @State private var quantityText: String
     @State private var saving = false
     @State private var prefilling = false
-    /// Nil = unlinked; the save path omits `event_id` when nil.
+    /// None clears an existing link; an untouched empty selection is omitted.
     /// @spec IOS-EVT-012
     @State private var eventID: Int?
 
@@ -124,6 +124,7 @@ struct ItemEditView: View {
             link: link.isEmpty ? nil : link,
             price: Double(priceText),
             eventID: eventID,
+            clearsEvent: item?.eventID != nil && eventID == nil,
             category: category.isEmpty ? nil : category,
             priority: priority,
             size: size.isEmpty ? nil : size,
