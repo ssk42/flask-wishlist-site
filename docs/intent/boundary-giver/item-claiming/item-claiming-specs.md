@@ -30,3 +30,4 @@
 - [x] **GIV-CLM-027**: When an action from an earlier Quick View completes while another gift is open, the system shall leave the newer dialog and its focus alone. A successful action shall update only the earlier gift’s card.
 - [x] **GIV-CLM-028**: When Claim or Unclaim replaces a card on the dashboard or All Gifts, the system shall preserve focus on the replacement action when the original action was focused at swap time. It shall leave focus alone if the viewer has moved it outside that card.
 - [x] **GIV-CLM-029**: When a card’s Claim or Unclaim cannot be accepted, the system shall announce the reason in the existing page alert while keeping the card, page, and keyboard focus in place.
+- [x] **GIV-CLM-031**: If a Quick View update succeeds before its opening animation finishes, the system shall close that same dialog after it finishes opening and restore focus to the updated card.

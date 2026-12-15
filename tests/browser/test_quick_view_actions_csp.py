@@ -142,3 +142,56 @@ def test_quick_view_explains_a_gift_that_someone_else_just_claimed(page, csp_wis
         gift = db.session.get(Item, gift_id)
         assert gift.status == "Claimed"
         assert gift.last_updated_by_id == other_id
+
+
+# @spec GIV-CLM-031
+@pytest.mark.parametrize(("path", "prefix"), [("/", "dashboard-item"), ("/items", "item-card")])
+def test_quick_claim_closes_after_the_opening_animation(page, csp_wishlist_server, browser_app, path, prefix):
+    from models import Item, User, db
+
+    with browser_app.app_context():
+        owner = User(name="Transition owner", email="transition-owner@example.invalid")
+        viewer = User(name="Transition viewer", email="transition-viewer@example.invalid")
+        db.session.add_all([owner, viewer])
+        db.session.flush()
+        gift = Item(description="Gift with a quick response", price=30, user_id=owner.id)
+        db.session.add(gift)
+        db.session.commit()
+        gift_id = gift.id
+
+    origin = csp_wishlist_server.origin
+    page.goto(f"{origin}/login?next={path}")
+    name = page.get_by_label("Your name")
+    name.fill("Transition viewer")
+    name.press("Enter")
+    expect(page).to_have_url(origin + path)
+    page.add_style_tag(content="#quickViewModal.fade .modal-dialog { transition-duration: 2s !important; }")
+    page.evaluate("""() => {
+        window.fixtureModalShown = false;
+        window.fixtureCompletedWhileOpening = null;
+        document.getElementById("quickViewModal").addEventListener("shown.bs.modal", () => {
+            window.fixtureModalShown = true;
+        }, {once: true});
+        document.addEventListener("htmx:afterRequest", event => {
+            if (event.detail.elt?.hasAttribute("data-quick-view-action")) {
+                window.fixtureCompletedWhileOpening = !window.fixtureModalShown;
+            }
+        });
+    }""")
+    card = page.locator(f"#{prefix}-{gift_id}")
+    trigger = card.get_by_title("Quick View")
+    trigger.click()
+    dialog = page.locator("#quickViewModal")
+    button = dialog.get_by_role("button", name="Claim This Item")
+    expect(button).to_be_visible()
+    with page.expect_response(
+        lambda response: urlsplit(response.url).path == f"/claim_item/{gift_id}"
+        and response.request.method == "POST",
+    ) as result:
+        button.press("Enter")
+    assert result.value.ok
+    page.wait_for_function("window.fixtureCompletedWhileOpening !== null")
+    assert page.evaluate("window.fixtureCompletedWhileOpening"), "The response must beat Bootstrap's shown event"
+    expect(card.get_by_text("Unclaim", exact=True)).to_be_visible()
+    expect(dialog).not_to_be_visible(timeout=6000)
+    expect(trigger).to_be_focused()
