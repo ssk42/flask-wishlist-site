@@ -264,36 +264,11 @@ docker exec <PG_CONTAINER> psql -U <PGUSER> -d <PGDATABASE> -c '\dt' | grep -E '
 
 ## Phase 6 — Restart and verify
 
-```bash
-# systemd
-sudo systemctl restart <WISHLIST_UNIT>   # name from Phase 0
-sudo systemctl status  <WISHLIST_UNIT> --no-pager | head -15
-# docker
-docker compose up -d web-prod && docker compose logs --tail=30 web-prod
-```
+For the serving home-server target, use the checked release helper at the top of this page. It publishes a private backup before changing containers, waits for the web app and worker, and prints the live schema where available. Continue only when the backup confirmation is present, the origin login returns `200`, the worker responds, and the temporary API session check succeeds and logs out.
 
-Smoke-test the API from the server itself (replace the family code if changed):
+Set a distinct production `FAMILY_PASSWORD` through the host’s private environment. Do not copy an example value, print a login response, save a token to a shared temporary location, or fetch real gift data for a release smoke test. Exercise claim privacy with synthetic test fixtures instead.
 
-```bash
-curl -s -o /tmp/login.json -w 'login: %{http_code}\n' \
-  -X POST http://localhost:5000/api/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"sthreitz@gmail.com","family_code":"wishlist2025"}'
-cat /tmp/login.json
-```
-
-Expect `200` and `{"token":"…","user":{…}}`. Then confirm the token works and
-**surprise protection holds** — your own items must come back with no `status`
-field at all:
-
-```bash
-TOKEN=$(python3 -c "import json;print(json.load(open('/tmp/login.json'))['token'])")
-curl -s http://localhost:5000/api/v1/users -H "Authorization: Bearer $TOKEN" | head -c 300; echo
-curl -s http://localhost:5000/api/v1/items -H "Authorization: Bearer $TOKEN" | head -c 400; echo
-```
-
-Also check the **website still works** (this deploy touched shared price-fetching
-code): load a couple of pages and refresh a price on an item.
+Independently confirm the exact running images and changed runtime files, the expected schema, and public static asset contents when assets changed. Check that the unrelated Compose services stayed in place and that Watchtower returned to its original state.
 
 ---
 
@@ -320,18 +295,13 @@ Two caveats:
 
 ## Rollback
 
-```bash
-# 1. Revert the code
-cd <APP_DIR> && git checkout <PREVIOUS_SHA> && sudo systemctl restart <UNIT>
+Before a full rollout, record the clean serving checkout’s exact revision, schema revision, and the running image IDs of `flask_app`, `celery_worker`, and `beat`. Keep each verified running image under a distinct rollback tag. Verify the tags before starting a build.
 
-# 2. Undo the migration (drops api_token + device — they hold only device
-#    registrations and API tokens, so this loses nothing but forces re-login)
-export FLASK_APP=app.py && .venv/bin/flask db downgrade 4a8b3c9d1e2f
+If a release command fails, inspect which phase finished and what is serving before retrying. Recheck the clean checkout, Compose state, schema, private backup confirmation, and Watchtower. A missing confirmation does not by itself establish whether the runtime changed.
 
-# 3. Or restore wholesale from the Phase 2 backup
-cp ~/wishlist-backup-<STAMP>.sqlite instance/wishlist.sqlite    # SQLite
-# docker exec -i <PG> psql -U <USER> -d <DB> < ~/wishlist-backup-<STAMP>.sql
-```
+If the schema did not change and the previous images are verified as compatible, roll back only the affected Wishlist services to those verified images. Keep unrelated containers and the database untouched. Verify origin login, worker readiness, asset contents, and serving image IDs, then reconcile the clean source checkout with the restored revision without changing upstream main. Use the [web-only release checklist](DEPLOY_WEB_ONLY.md) for a web-only rollback.
+
+A schema change needs its own reviewed restoration plan. Do not run a database downgrade or restore over live data as a routine rollback step.
 
 ---
 
@@ -447,7 +417,7 @@ internet — including `/api/v1`. Worth doing before or soon after this deploy:
   per-process memory, so `5/min` on login is per-worker and resets on restart.
   Adding a redis service fixes this *and* unblocks Celery/push.
 - **Confirm the family code is strong.** It is the only credential for both the
-  website and the API; the config default (`wishlist2025`) should not be what's
+  website and the API; the development configuration default should not be what's
   running in production.
 - **Prefer HTTPS via the tunnel** for the iOS app's base URL — a Cloudflare
   hostname gives you TLS for free, which means no ATS exceptions in the app and

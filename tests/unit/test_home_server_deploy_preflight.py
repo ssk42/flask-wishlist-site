@@ -75,6 +75,9 @@ case "$1" in
       echo "do not echo raw remote diagnostics"
       exit 0
     fi
+    if [[ "$RELEASE_SCENARIO" == diagnostic-with-startup-log ]]; then
+      echo '{"message": "do not echo raw remote diagnostics"}'
+    fi
     echo 'f2a4c6e8b1d3 (head)'
     ;;
   *'docker compose ps --status running --services watchtower'*)
@@ -337,7 +340,7 @@ def test_database_backup_is_private_and_never_overwrites_previous_dump(release_f
         assert "probe" not in trace.read_text()
 
 
-@pytest.mark.parametrize("state", ["running", "diagnostic-unavailable", "diagnostic-unexpected"])
+@pytest.mark.parametrize("state", ["running", "diagnostic-with-startup-log", "diagnostic-unavailable", "diagnostic-unexpected"])
 def test_release_reports_schema_from_live_compose_project(release_fixture, state):
     _, _, _, candidate, trace, env = release_fixture
     env["RELEASE_SCENARIO"] = state
@@ -349,6 +352,6 @@ def test_release_reports_schema_from_live_compose_project(release_fixture, state
     assert run.returncode == 0, run.stderr
     assert "migrate" in trace.read_text().splitlines()
     for revision in ("current", "heads"):
-        expected = "f2a4c6e8b1d3 (head)" if state == "running" else "unavailable"
+        expected = "f2a4c6e8b1d3 (head)" if state in ("running", "diagnostic-with-startup-log") else "unavailable"
         assert f"Schema {revision}: {expected}" in run.stdout
     assert "do not echo raw remote diagnostics" not in run.stdout + run.stderr

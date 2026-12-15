@@ -41,10 +41,7 @@ def _failed_sweep(app):
     from the results dict -> failure path)."""
     from services.price_service import update_stale_prices
 
-    def fail(coro):
-        coro.close()
-        return {}
-    with patch('asyncio.run', side_effect=fail):
+    with patch('services.price_async.fetch_prices_batch', return_value={}):
         return update_stale_prices(app, db, Item)
 
 
@@ -62,10 +59,8 @@ def _successful_sweep(app, price=19.99):
     """Run update_stale_prices with the fetch returning a price."""
     from services.price_service import update_stale_prices
 
-    def succeed(coro):
-        coro.close()
-        return {item.link: price for item in db.session.query(Item).all()}
-    with patch('asyncio.run', side_effect=succeed):
+    with patch('services.price_async.fetch_prices_batch',
+               side_effect=lambda urls: {url: price for url in urls}):
         return update_stale_prices(app, db, Item)
 
 

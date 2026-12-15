@@ -54,10 +54,8 @@ def test_price_drop_creates_owner_notification(app, price_drop_setup):
     
     owner_id, claimer_id, item_id, item_link = price_drop_setup
     
-    # Mock asyncio.run to return our fake results
-    with patch('asyncio.run') as mock_asyncio_run:
-        # Simulate 15% price drop: $299.99 -> $254.99
-        mock_asyncio_run.return_value = {item_link: 254.99}
+    # Stub the network fetch; still exercise the actual async runner.
+    with patch('services.price_async.fetch_prices_batch', return_value={item_link: 254.99}):
         
         with app.app_context():
             stats = update_stale_prices(app, db, Item, Notification)
@@ -79,8 +77,7 @@ def test_price_drop_creates_claimer_notification(app, price_drop_setup):
     
     owner_id, claimer_id, item_id, item_link = price_drop_setup
     
-    with patch('asyncio.run') as mock_asyncio_run:
-        mock_asyncio_run.return_value = {item_link: 254.99}  # 15% drop
+    with patch('services.price_async.fetch_prices_batch', return_value={item_link: 254.99}):  # 15% drop
         
         with app.app_context():
             update_stale_prices(app, db, Item, Notification)
@@ -99,9 +96,7 @@ def test_small_price_drop_no_notification(app, price_drop_setup):
     
     owner_id, claimer_id, item_id, item_link = price_drop_setup
     
-    with patch('asyncio.run') as mock_asyncio_run:
-        # Simulate 5% drop: $299.99 -> $284.99
-        mock_asyncio_run.return_value = {item_link: 284.99}
+    with patch('services.price_async.fetch_prices_batch', return_value={item_link: 284.99}):
         
         with app.app_context():
             stats = update_stale_prices(app, db, Item, Notification)
@@ -118,8 +113,7 @@ def test_price_increase_no_notification(app, price_drop_setup):
     
     owner_id, claimer_id, item_id, item_link = price_drop_setup
     
-    with patch('asyncio.run') as mock_asyncio_run:
-        mock_asyncio_run.return_value = {item_link: 349.99}  # Price went up
+    with patch('services.price_async.fetch_prices_batch', return_value={item_link: 349.99}):  # Price went up
         
         with app.app_context():
             stats = update_stale_prices(app, db, Item, Notification)
