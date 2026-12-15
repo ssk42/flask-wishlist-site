@@ -24,3 +24,7 @@ The signed-in Add and Edit regressions also exercise the real form POST with
 the root worker in control and metadata paused on the local HTTP server.
 They check that saving either before or after metadata arrives preserves the
 manual description, price, and category, without writing to Cache Storage.
+
+If a browser still shows an old controller after retirement, close all open
+Wishlist tabs and installed windows, then reopen Wishlist. Retirement does not
+clear site storage or the existing static-scoped worker.

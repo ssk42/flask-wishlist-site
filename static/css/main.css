@@ -1316,6 +1316,28 @@ body::after {
     opacity: 1;
 }
 
+/* The sidebar changes size and reveals labels without animation on request. */
+@media (prefers-reduced-motion: reduce) {
+    .sidebar,
+    .sidebar-brand-text,
+    .sidebar-link,
+    .sidebar-link-text {
+        transition: none;
+    }
+}
+
+/* Keyboard focus reveals the same labels as a pointer, without requiring hover. */
+@supports selector(.sidebar:has(:focus-visible)) {
+    .sidebar:has(:focus-visible):not(.is-focus-dismissed) {
+        width: var(--sidebar-expanded);
+    }
+
+    .sidebar:has(:focus-visible):not(.is-focus-dismissed) .sidebar-brand-text,
+    .sidebar:has(:focus-visible):not(.is-focus-dismissed) .sidebar-link-text {
+        opacity: 1;
+    }
+}
+
 .sidebar-badge {
     position: absolute;
     top: 0.5rem;

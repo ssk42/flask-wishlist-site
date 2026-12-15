@@ -69,7 +69,7 @@ document.addEventListener('error', function (event) {
     }
 }, true);
 
-// @spec VW-RSP-007: let Escape dismiss the desktop hover overlay without moving focus.
+// @spec VW-RSP-007: dismiss the desktop sidebar without moving keyboard focus.
 (function () {
     var sidebar = document.querySelector('.sidebar');
     if (!sidebar) {
@@ -78,10 +78,23 @@ document.addEventListener('error', function (event) {
     sidebar.addEventListener('pointerleave', function () {
         sidebar.classList.remove('is-hover-dismissed');
     });
+    sidebar.addEventListener('focusout', function (event) {
+        if (!sidebar.contains(event.relatedTarget)) {
+            sidebar.classList.remove('is-focus-dismissed');
+        }
+    });
+    var supportsKeyboardExpansion = window.CSS && CSS.supports &&
+        CSS.supports('selector(.sidebar:has(:focus-visible))');
     document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape' && !event.defaultPrevented &&
-            sidebar.matches(':hover') && !document.querySelector('.modal.show, dialog[open]')) {
+        if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('.modal.show, dialog[open]')) {
+            return;
+        }
+        if (sidebar.matches(':hover')) {
             sidebar.classList.add('is-hover-dismissed');
+        }
+        if (supportsKeyboardExpansion && sidebar.contains(document.activeElement) &&
+            document.activeElement.matches(':focus-visible')) {
+            sidebar.classList.add('is-focus-dismissed');
         }
     });
 }());

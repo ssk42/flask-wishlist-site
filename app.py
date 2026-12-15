@@ -95,8 +95,8 @@ def create_app(config_name=None):
     # Initialize caching
     cache.init_app(app)
 
-    # Initialize WhiteNoise for static files
-    app.wsgi_app = WhiteNoise(app.wsgi_app, root='static/')
+    # Serve the app’s bundled assets regardless of the process working directory.
+    app.wsgi_app = WhiteNoise(app.wsgi_app, root=app.static_folder)
 
     # Initialize login manager
     login_manager = LoginManager()
