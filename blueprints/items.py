@@ -106,6 +106,10 @@ def _item_action_error(message, category):
             'X-Wishlist-Quick-View-Result': 'rejected',
         }
     flash(message, category)
+    if request.headers.get('HX-Request'):
+        # @spec GIV-CLM-029: update the existing alert, not the focused card.
+        # Following a redirect here would inject a full page into the card.
+        return render_template('partials/_flash_messages.html'), 200, {'HX-Reswap': 'none'}
     return redirect(get_items_url_with_filters())
 
 
