@@ -1,14 +1,24 @@
 """All Gifts controls remain discoverable when the icon font is unavailable."""
+from urllib.parse import parse_qs, urlencode, urlparse
+
 import pytest
 from playwright.sync_api import expect
 
 
 # @spec VW-RSP-010
 @pytest.mark.parametrize("width", [390, 1280], ids=["phone", "desktop"])
-def test_all_gifts_controls_work_without_the_icon_stylesheet(browser, live_server, browser_app, width):
+def test_all_gifts_controls_work_without_the_icon_stylesheet(browser, live_server, browser_app, monkeypatch, width):
     from models import Item, User, db
+    from services import price_service
 
     product_url = "https://example.invalid/cabin-gift"
+    lookups = []
+
+    def fake_fetch_price(url):
+        lookups.append(url)
+        return 21.50
+
+    monkeypatch.setattr(price_service, "fetch_price", fake_fetch_price)
     with browser_app.app_context():
         owner = User(name="Gift owner fixture", email="owner-icons@example.invalid")
         viewer = User(name="Gift viewer fixture", email="viewer-icons@example.invalid")
@@ -32,7 +42,11 @@ def test_all_gifts_controls_work_without_the_icon_stylesheet(browser, live_serve
     context.route(product_url, lambda route: route.fulfill(body="<title>Gift store fixture</title>", content_type="text/html"))
     try:
         page = context.new_page()
-        page.goto(live_server + "/items")
+        filters = {
+            "status_filter": "Available", "q": "reliable shortcuts",
+            "sort_by": "price", "sort_order": "desc",
+        }
+        page.goto(live_server + "/items?" + urlencode(filters))
         card = page.locator(f"#item-card-{gift_id}")
         quick_view = card.get_by_role("button", name="Quick View", exact=True)
         visit_link = card.get_by_role("link", name="Visit Link", exact=True)
@@ -57,6 +71,21 @@ def test_all_gifts_controls_work_without_the_icon_stylesheet(browser, live_serve
         # The separate stretched card link remains labelled and scoped.
         expect(card.get_by_role("link", name="Visit link for Gift with reliable shortcuts", exact=True)).to_have_count(1)
         expect(refresh_price).to_have_attribute("type", "submit")
+
+        # A real CSRF-protected form request must win over the stretched link
+        # and come back to exactly the same filtered list. Stub only the store.
+        endpoint = f"{live_server}/item/{gift_id}/refresh-price"
+        with page.expect_response(lambda response: response.url == endpoint) as submitted:
+            if width < 500:
+                refresh_price.tap()
+            else:
+                refresh_price.press("Enter")
+        assert submitted.value.request.method == "POST"
+        assert submitted.value.status == 302
+        expect(card.get_by_text("$21.50", exact=True)).to_be_visible()
+        assert lookups == [product_url]
+        assert parse_qs(urlparse(page.url).query) == {key: [value] for key, value in filters.items()}
+        assert len(context.pages) == 1
     finally:
         context.close()
 
