@@ -46,5 +46,5 @@ dependencies = [
     "whitenoise>=6.12.0",
     "sentry-sdk[flask]==2.75.0",
     "Flask-Limiter==4.1.1",
-    "redis>=8.1.0",
+    "redis>=8.2.0",
 ]
