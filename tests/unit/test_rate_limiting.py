@@ -1,24 +1,25 @@
-
 import pytest
-import time
 from app import create_app
+from config import TestingConfig
 from extensions import limiter
 
+
 @pytest.fixture
-def rate_limit_app():
-    """Create an app with enabled rate limiting for testing."""
-    app = create_app('testing')
-    app.config['WTF_CSRF_ENABLED'] = False
-    
-    # Enable rate limiting for testing
-    limiter.enabled = True
-    
-    with app.app_context():
-        yield app
-        
-    # Reset
-    limiter.enabled = False 
-    limiter.reset()
+def rate_limit_app(monkeypatch):
+    """Initialize the limiter with explicit, isolated test configuration."""
+    monkeypatch.setenv("FLASK_ENV", "testing")
+    monkeypatch.setattr(TestingConfig, "RATELIMIT_ENABLED", True)
+    monkeypatch.setattr(TestingConfig, "RATELIMIT_STORAGE_URI", "memory://")
+    original_enabled = limiter.enabled
+    app = create_app()
+    try:
+        with app.app_context():
+            yield app
+    finally:
+        try:
+            limiter.reset()
+        finally:
+            limiter.enabled = original_enabled
 
 def test_login_rate_limit(rate_limit_app):
     # @spec AUTH-FLOW-004
