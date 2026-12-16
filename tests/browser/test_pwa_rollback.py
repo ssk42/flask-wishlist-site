@@ -12,7 +12,7 @@ RETIREMENT_BYTES = (Path(__file__).resolve().parents[1] / "fixtures/wishlist-off
 def test_rollback_retires_the_old_root_worker_without_wiping_browser_storage(
     browser, browser_app, live_server, monkeypatch,
 ):
-    missing, rollback = Event(), Event()
+    missing, rollback, stale_worker = Event(), Event(), Event()
     app_wsgi = browser_app.wsgi_app
 
     def choose_image(environ, start_response):
@@ -20,7 +20,7 @@ def test_rollback_retires_the_old_root_worker_without_wiping_browser_storage(
         if missing.is_set() and path == ROOT_WORKER:
             return Response("Missing worker", status=404)(environ, start_response)
         if rollback.is_set():
-            if path == ROOT_WORKER:
+            if path == ROOT_WORKER and not stale_worker.is_set():
                 return Response(RETIREMENT_BYTES, mimetype="application/javascript")(environ, start_response)
             if path == "/login":
                 # The retirement release registers the legacy static-scoped worker,
@@ -73,7 +73,19 @@ def test_rollback_retires_the_old_root_worker_without_wiping_browser_storage(
         assert page.evaluate("navigator.serviceWorker.controller?.scriptURL") == root_url
         missing.clear()
 
+        # Rolling back the page shell does not retire a cached active worker.
+        active_bytes = page.request.get(root_url).body()
+        assert active_bytes and active_bytes != RETIREMENT_BYTES
+        stale_worker.set()
         rollback.set()
+        stale_response = page.request.get(root_url)
+        assert stale_response.ok
+        assert stale_response.body() == active_bytes
+        page.evaluate("async () => (await navigator.serviceWorker.getRegistration('/')).update()")
+        assert page.evaluate("navigator.serviceWorker.controller?.scriptURL") == root_url
+        assert page.evaluate("async () => Boolean((await navigator.serviceWorker.getRegistration('/'))?.active)")
+        stale_worker.clear()
+
         retirement = page.request.get(root_url)
         assert retirement.ok
         assert "javascript" in retirement.headers["content-type"]
