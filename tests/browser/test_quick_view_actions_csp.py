@@ -165,9 +165,9 @@ def test_quick_claim_closes_after_the_opening_animation(page, csp_wishlist_serve
     name.fill("Transition viewer")
     name.press("Enter")
     expect(page).to_have_url(origin + path)
+    dialog = page.locator("#quickViewModal")
     page.add_style_tag(content="#quickViewModal.fade .modal-dialog { transition-duration: 2s !important; }")
-    page.evaluate("""() => {
-        const modal = document.getElementById("quickViewModal");
+    dialog.evaluate("""modal => {
         let modalShown = false;
         modal.addEventListener("shown.bs.modal", () => {
             modalShown = true;
@@ -181,7 +181,6 @@ def test_quick_claim_closes_after_the_opening_animation(page, csp_wishlist_serve
     card = page.locator(f"#{prefix}-{gift_id}")
     trigger = card.get_by_title("Quick View")
     trigger.click()
-    dialog = page.locator("#quickViewModal")
     button = dialog.get_by_role("button", name="Claim This Item")
     expect(button).to_be_visible()
     with page.expect_response(
