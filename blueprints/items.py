@@ -6,10 +6,9 @@ from collections import OrderedDict, defaultdict
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
-import pandas as pd
 from flask import (
     Blueprint, render_template, request, redirect, url_for,
-    flash, abort, send_file, current_app, session
+    flash, abort, current_app, session
 )
 from flask_login import login_required, current_user
 from sqlalchemy import case, or_
@@ -19,6 +18,7 @@ from services.navigation_counts import seed_claim_summary
 from models import db, User, Item, Event, Comment, Contribution
 from config import PRIORITY_CHOICES, STATUS_CHOICES
 from services.utils import get_items_url_with_filters
+from services.wishlist_exports import excel_download
 from services.form_validators import FormValidator, validate_item_fields
 from services.session_filter_manager import SessionFilterManager
 from services import item_service
@@ -747,12 +747,7 @@ def export_my_status_updates():
         'Price': [item.price for item in items],
         'Updated By': [item.last_updated_by.name for item in items]
     }
-    df = pd.DataFrame(data)
-
-    filename = f'status_updates_by_{current_user.name}.xlsx'
-    df.to_excel(filename, index=False)
-
-    return send_file(filename, as_attachment=True)
+    return excel_download(data, f'status_updates_by_{current_user.name}.xlsx')
 
 
 @bp.route('/items/<int:item_id>/split', methods=['POST'])
