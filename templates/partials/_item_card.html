@@ -1,5 +1,5 @@
 {# Partial template for a single item card - used by htmx swaps #}
-{% from 'partials/_macros.html' import priority_badge %}
+{% from 'partials/_macros.html' import gift_shortcut_icon, priority_badge %}
 <div class="col-md-6 col-lg-4 mb-4">
     <div class="glass-card p-3 h-100 d-flex flex-column stagger-item" id="item-card-{{ item.id }}" style="--stagger-index: {{ stagger_index|default(0) }};">
         {# @spec GIV-CLM-022: the image-and-content region is the item link's
@@ -50,8 +50,8 @@
                 <form action="{{ url_for('items.refresh_price', item_id=item.id) }}" method="post"
                     class="d-inline ms-1 position-relative z-2">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                    <button type="submit" class="btn btn-link p-0 text-muted hover-primary" title="Refresh Price">
-                        <i class="bi bi-arrow-clockwise" style="font-size: 0.8rem;"></i>
+                    <button type="submit" class="btn btn-link p-0 text-muted hover-primary" title="Refresh Price" aria-label="Refresh Price">
+                        {{ gift_shortcut_icon('refresh-price', 14) }}
                     </button>
                 </form>
                 {% endif %}
@@ -174,14 +174,14 @@
                 <div class="d-flex gap-2">
                     <button class="btn btn-sm btn-link p-0 text-decoration-none text-muted hover-primary"
                         hx-get="{{ url_for('items.get_item_modal', item_id=item.id, context='items') }}" hx-target="#quick-view-content"
-                        hx-trigger="click" data-bs-toggle="modal" data-bs-target="#quickViewModal" title="Quick View">
-                        <i class="bi bi-eye"></i>
+                        hx-trigger="click" data-bs-toggle="modal" data-bs-target="#quickViewModal" title="Quick View" aria-label="Quick View">
+                        {{ gift_shortcut_icon('quick-view') }}
                     </button>
                     {% if item.link %}
                     <a href="{{ item.link }}" target="_blank" rel="noopener"
                         class="btn btn-sm btn-link p-0 text-decoration-none text-muted hover-primary"
-                        title="Visit Link">
-                        <i class="bi bi-box-arrow-up-right"></i>
+                        title="Visit Link" aria-label="Visit Link">
+                        {{ gift_shortcut_icon('visit-link') }}
                     </a>
                     {% endif %}
                 </div>
