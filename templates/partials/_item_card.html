@@ -126,10 +126,11 @@
                     </form>
                 </div>
                 {% else %}
+                {# @spec GIV-CLM-028: HTMX keeps focus by matching the action ID after a swap. #}
                 <!-- Claim/Unclaim Buttons -->
                 {% if item.status == 'Available' %}
                 <div class="d-flex gap-2 item-card-action-group">
-                    <button class="btn btn-sm btn-outline-primary py-0 px-3 rounded-pill"
+                    <button id="items-claim-toggle-{{ item.id }}" class="btn btn-sm btn-outline-primary py-0 px-3 rounded-pill"
                         hx-post="{{ url_for('items.claim_item', item_id=item.id) }}"
                         hx-target="#item-card-{{ item.id }}" hx-swap="outerHTML"
                         hx-confirm="Are you sure you want to claim this item?">
@@ -153,7 +154,7 @@
                 </div>
                 {% elif item.status == 'Claimed' and item.last_updated_by_id == current_user.id %}
                 <div class="d-flex gap-2 item-card-action-group">
-                    <button class="btn btn-sm btn-outline-warning py-0 px-3 rounded-pill"
+                    <button id="items-claim-toggle-{{ item.id }}" class="btn btn-sm btn-outline-warning py-0 px-3 rounded-pill"
                         hx-post="{{ url_for('items.unclaim_item', item_id=item.id) }}"
                         hx-target="#item-card-{{ item.id }}" hx-swap="outerHTML"
                         hx-confirm="Are you sure you want to unclaim this item?">

@@ -142,3 +142,136 @@ def test_quick_view_explains_a_gift_that_someone_else_just_claimed(page, csp_wis
         gift = db.session.get(Item, gift_id)
         assert gift.status == "Claimed"
         assert gift.last_updated_by_id == other_id
+
+
+# @spec GIV-CLM-031
+@pytest.mark.parametrize(("path", "prefix"), [("/", "dashboard-item"), ("/items", "item-card")])
+def test_quick_claim_closes_after_the_opening_animation(page, csp_wishlist_server, browser_app, path, prefix):
+    from models import Item, User, db
+
+    with browser_app.app_context():
+        owner = User(name="Transition owner", email="transition-owner@example.invalid")
+        viewer = User(name="Transition viewer", email="transition-viewer@example.invalid")
+        db.session.add_all([owner, viewer])
+        db.session.flush()
+        gift = Item(description="Gift with a quick response", price=30, user_id=owner.id)
+        db.session.add(gift)
+        db.session.commit()
+        gift_id = gift.id
+
+    origin = csp_wishlist_server.origin
+    page.goto(f"{origin}/login?next={path}")
+    name = page.get_by_label("Your name")
+    name.fill("Transition viewer")
+    name.press("Enter")
+    expect(page).to_have_url(origin + path)
+    page.add_style_tag(content="#quickViewModal.fade .modal-dialog { transition-duration: 2s !important; }")
+    page.evaluate("""() => {
+        const modal = document.getElementById("quickViewModal");
+        let modalShown = false;
+        modal.addEventListener("shown.bs.modal", () => {
+            modalShown = true;
+        }, {once: true});
+        document.addEventListener("htmx:afterRequest", event => {
+            if (event.detail.elt?.hasAttribute("data-quick-view-action")) {
+                modal.dataset.fixtureCompletedWhileOpening = String(!modalShown);
+            }
+        });
+    }""")
+    card = page.locator(f"#{prefix}-{gift_id}")
+    trigger = card.get_by_title("Quick View")
+    trigger.click()
+    dialog = page.locator("#quickViewModal")
+    button = dialog.get_by_role("button", name="Claim This Item")
+    expect(button).to_be_visible()
+    with page.expect_response(
+        lambda response: urlsplit(response.url).path == f"/claim_item/{gift_id}"
+        and response.request.method == "POST",
+    ) as result:
+        button.press("Enter")
+    assert result.value.ok
+    # Poll a fixture marker without evaluating strings under the production CSP.
+    expect(dialog).to_have_attribute("data-fixture-completed-while-opening", "true")
+    expect(card.get_by_text("Unclaim", exact=True)).to_be_visible()
+    expect(dialog).not_to_be_visible(timeout=6000)
+    expect(trigger).to_be_focused()
+
+
+# @spec GIV-CLM-027
+@pytest.mark.parametrize(("path", "prefix"), [("/", "dashboard-item"), ("/items", "item-card")])
+@pytest.mark.parametrize("first_succeeds", [True, False], ids=["updated", "failed"])
+def test_late_quick_view_action_does_not_take_over_the_new_gift(
+    page, csp_wishlist_server, browser_app, path, prefix, first_succeeds
+):
+    from models import Item, User, db
+
+    with browser_app.app_context():
+        owner = User(name="Overlap owner", email="overlap-owner@example.invalid")
+        viewer = User(name="Overlap viewer", email="overlap-viewer@example.invalid")
+        db.session.add_all([owner, viewer])
+        db.session.flush()
+        earlier = Item(description="Earlier gift fixture", user_id=owner.id, price=30)
+        later = Item(description="Newer gift fixture", user_id=owner.id, price=20)
+        db.session.add_all([earlier, later])
+        db.session.commit()
+        earlier_id, later_id = earlier.id, later.id
+    origin = csp_wishlist_server.origin
+    page.goto(f"{origin}/login?next={path}")
+    name = page.get_by_label("Your name")
+    name.fill("Overlap viewer")
+    name.press("Enter")
+    expect(page).to_have_url(origin + path)
+
+    earlier_card = page.locator(f"#{prefix}-{earlier_id}")
+    later_card = page.locator(f"#{prefix}-{later_id}")
+    dialog = page.locator("#quickViewModal")
+    submitted = f"{origin}/claim_item/{earlier_id}"
+    if not first_succeeds:
+        csp_wishlist_server.failing_posts.add(f"/claim_item/{earlier_id}")
+    held = []
+    page.route(f"{submitted}*", lambda route: held.append(route))
+    page.evaluate("""() => {
+        const modal = document.getElementById("quickViewModal");
+        let shown = 0;
+        modal.addEventListener("shown.bs.modal", () => {
+            modal.dataset.fixtureShownCount = String(++shown);
+        });
+    }""")
+    earlier_card.get_by_title("Quick View").click()
+    earlier_claim = dialog.get_by_role("button", name="Claim This Item")
+    expect(earlier_claim).to_be_visible()
+    expect(dialog).to_have_attribute("data-fixture-shown-count", "1")
+    earlier_claim.evaluate("""button => {
+        const modal = document.getElementById("quickViewModal");
+        button.addEventListener("htmx:afterRequest", () => {
+            modal.dataset.fixtureEarlierRequestFinished = "true";
+        }, {once: true});
+    }""")
+    with page.expect_request(lambda request: request.url.startswith(submitted) and request.method == "POST"):
+        earlier_claim.click()
+    assert len(held) == 1
+    dialog.get_by_role("button", name="Close", exact=True).first.click()
+    expect(dialog).not_to_be_visible()
+    later_card.get_by_title("Quick View").click()
+    expect(dialog.get_by_role("heading", name="Newer gift fixture")).to_be_visible()
+    expect(dialog).to_have_attribute("data-fixture-shown-count", "2")
+    later_claim = dialog.get_by_role("button", name="Claim This Item")
+    later_claim.focus()
+    expect(later_claim).to_be_focused()
+
+    with page.expect_response(
+        lambda response: response.url.startswith(submitted) and response.request.method == "POST"
+    ) as completed:
+        held.pop().continue_()
+    assert completed.value.status == (200 if first_succeeds else 503)
+    assert completed.value.finished() is None
+    expect(dialog).to_have_attribute("data-fixture-earlier-request-finished", "true")
+    expect(earlier_card.get_by_text("Unclaim" if first_succeeds else "Claim", exact=True)).to_be_visible()
+    expect(later_card.get_by_text("Claim", exact=True)).to_be_visible()
+    expect(dialog.get_by_role("heading", name="Newer gift fixture")).to_be_visible()
+    expect(dialog.get_by_role("alert")).to_have_count(0)
+    expect(later_claim).to_be_focused()
+    expect(page).to_have_url(origin + path)
+    with browser_app.app_context():
+        assert db.session.get(Item, earlier_id).status == ("Claimed" if first_succeeds else "Available")
+        assert db.session.get(Item, later_id).status == "Available"

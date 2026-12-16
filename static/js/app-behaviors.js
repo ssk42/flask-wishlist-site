@@ -151,10 +151,15 @@ document.addEventListener('DOMContentLoaded', function () {
         return;
     }
     var openCount = 0;
+    var modalShown = false;
     var origin = new WeakMap();
 
     modal.addEventListener('show.bs.modal', function () {
         openCount += 1;
+        modalShown = false;
+    });
+    modal.addEventListener('shown.bs.modal', function () {
+        modalShown = true;
     });
 
     function quickViewAction(event) {
@@ -195,14 +200,28 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             return;
         }
-        var replacement = document.getElementById(button.getAttribute('hx-target').slice(1));
-        var trigger = replacement && replacement.querySelector('[data-bs-target="#quickViewModal"]');
-        var instance = window.bootstrap.Modal.getInstance(modal);
-        if (instance) {
-            if (trigger) {
-                modal.addEventListener('hidden.bs.modal', function () { trigger.focus(); }, { once: true });
+        var requestOpenCount = origin.get(event.detail.xhr);
+        var cardId = button.getAttribute('hx-target').slice(1);
+        function closeUpdatedGift() {
+            if (requestOpenCount !== openCount || !modal.classList.contains('show')) {
+                return;
             }
-            instance.hide();
+            var replacement = document.getElementById(cardId);
+            var trigger = replacement && replacement.querySelector('[data-bs-target="#quickViewModal"]');
+            var instance = window.bootstrap.Modal.getInstance(modal);
+            if (instance) {
+                if (trigger) {
+                    modal.addEventListener('hidden.bs.modal', function () { trigger.focus(); }, { once: true });
+                }
+                instance.hide();
+            }
+        }
+        // @spec GIV-CLM-031: Bootstrap ignores hide() during the opening
+        // transition. Finish this action when the same dialog is shown.
+        if (modalShown) {
+            closeUpdatedGift();
+        } else {
+            modal.addEventListener('shown.bs.modal', closeUpdatedGift, { once: true });
         }
     });
 });
