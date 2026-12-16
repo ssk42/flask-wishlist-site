@@ -25,6 +25,22 @@ the root worker in control and metadata paused on the local HTTP server.
 They check that saving either before or after metadata arrives preserves the
 manual description, price, and category, without writing to Cache Storage.
 
+## Verify activation and retirement at the public URL
+
+Before activating the root worker, record the expected active and retirement
+checksums. After activation or rollback, the public `/wishlist-offline-worker.js`
+must return HTTP 200, a JavaScript content type, and the exact expected bytes.
+Check both the origin and the public endpoint. A successful application
+deploy does not prove the browser's update request can see the new worker.
+
+`updateViaCache: 'none'` tells the browser to revalidate the script; an
+intermediary can still return the earlier bytes. In a browser with the old
+worker installed, verify that a worker update actually sees the new version.
+The rollback rehearsal should confirm the root registration retires once
+the public endpoint serves the retirement script. If the public checksum
+is stale or the path returns 404, stop and verify the serving cache policy.
+Do not clear the user's storage or remove the worker URL as a workaround.
+
 If a browser still shows an old controller after retirement, close all open
 Wishlist tabs and installed windows, then reopen Wishlist. Retirement does not
 clear site storage or the existing static-scoped worker.
