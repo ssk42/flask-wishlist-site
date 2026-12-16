@@ -230,8 +230,8 @@ def test_late_quick_view_action_does_not_take_over_the_new_gift(
         csp_wishlist_server.failing_posts.add(f"/claim_item/{earlier_id}")
     held = []
     page.route(f"{submitted}*", lambda route: held.append(route))
-    page.evaluate("""() => {
-        const modal = document.getElementById("quickViewModal");
+    # A matching URL can be observed before the dashboard HTML is parsed.
+    dialog.evaluate("""modal => {
         let shown = 0;
         modal.addEventListener("shown.bs.modal", () => {
             modal.dataset.fixtureShownCount = String(++shown);
