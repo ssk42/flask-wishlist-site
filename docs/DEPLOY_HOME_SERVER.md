@@ -33,6 +33,29 @@ The database backup is written privately to a unique file. Only a completed, non
 
 The full deploy helper waits for the services to start, requires an HTTP 200 from the origin login, and requires the worker to answer. It stops and reports a failure if any of those checks fail. It then checks a temporary API session via `/api/v1/me` and then revokes it. It does not fetch gift records or log the login response. Set `WISHLIST_API_SMOKE_EMAIL` in the host environment to override the existing smoke account.
 
+## Routine release verification
+
+1. **Use the tested commit, not just a green branch.** Match the hosted push
+   checks to the full main commit SHA. A job cancelled before running is not
+   a pass. Check the database migration job and that the WishlistKit test
+   step actually ran. A skipped full app build is not a native test result.
+2. **Review resolved dependencies before switching.** When practical, release
+   dependency changes separately from user-facing fixes. Compare the packages
+   in the candidate image to the packages in the serving image and run
+   `python -m pip check`. Existing unpinned or transitive dependencies can
+   change even when the new declarations are exactly as reviewed. Check the
+   image you will start, not just an older build, then confirm the installed
+   versions again after rollout.
+3. **Keep image rollback separate from database restore.** For a full
+   release, preserve the known-serving web, worker and scheduler images.
+   Confirm the backup completed and record the schema revision. Keep backup
+   contents, environment values, and account and gift records out of logs.
+4. **Confirm what actually serves.** Check the origin login, worker,
+   authenticated smoke result, serving image IDs and changed public asset
+   bytes; confirm unrelated services were not restarted. If a release
+   activates the root offline worker, verify retirement before rollout.
+   Removing the worker URL alone does not retire an installed worker.
+
 ## Facts established so far
 
 | | |
