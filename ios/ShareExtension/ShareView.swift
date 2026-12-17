@@ -9,6 +9,7 @@ struct ShareView: View {
     let onCancel: () -> Void
 
     @State private var priceText = ""
+    @State private var priceEdited = false
     @State private var saving = false
 
     private let priorities = ["High", "Medium", "Low"]
@@ -24,8 +25,11 @@ struct ShareView: View {
                             get: { vm.draft.description ?? "" },
                             set: { vm.draft.description = $0 }
                         ), axis: .vertical)
-                        TextField("Price", text: $priceText)
-                            .keyboardType(.decimalPad)
+                        TextField("Price", text: Binding(
+                            get: { priceText },
+                            set: { priceEdited = true; priceText = $0 }
+                        ))
+                        .keyboardType(.decimalPad)
                         Picker("Priority", selection: $priority) {
                             ForEach(priorities, id: \.self) { Text($0) }
                         }
@@ -61,7 +65,7 @@ struct ShareView: View {
         }
         .task {
             await vm.prefill(urlString: urlString)
-            if let price = vm.draft.price { priceText = String(price) }
+            if !priceEdited, let price = vm.draft.price { priceText = String(price) }
         }
     }
 

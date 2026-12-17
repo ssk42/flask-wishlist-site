@@ -63,10 +63,12 @@ struct ItemEditView: View {
                     // @spec IOS-CUR-008
                     if let onPrefill, !link.isEmpty {
                         Button {
+                            let requestedLink = link
                             prefilling = true
                             Task {
-                                let draft = await onPrefill(link)
-                                prefilling = false
+                                defer { prefilling = false }
+                                let draft = await onPrefill(requestedLink)
+                                guard link == requestedLink, !Task.isCancelled else { return }
                                 if let draft, description.isEmpty, let fetched = draft.description {
                                     description = fetched
                                 }

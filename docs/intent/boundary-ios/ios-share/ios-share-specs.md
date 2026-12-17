@@ -6,7 +6,8 @@
   neither is present.
 - `[x]` **IOS-SHARE-002**: The system shall always set the draft's `link` to the
   shared URL first, then best-effort prefill description/price/image from the
-  metadata endpoint without blocking submission if lookup fails.
+  metadata endpoint without replacing fields the user edited or blocking submission
+  if lookup fails.
 - `[x]` **IOS-SHARE-003**: The extension shall allow submission only when the
   description is non-empty, and shall post the completed draft to create an item.
 - `[x]` **IOS-SHARE-004**: The extension shall authenticate with the bearer token

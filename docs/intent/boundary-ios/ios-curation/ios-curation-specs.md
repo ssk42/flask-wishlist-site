@@ -21,7 +21,8 @@
 - `[x]` **IOS-CUR-008**: When the add/edit form shows a non-empty link and the user
   taps "Fetch details", the system shall best-effort prefill empty
   description/price fields from the link's metadata without clobbering user-typed
-  values, and never block saving when the lookup fails.
+  values, ignore a result for a link the user replaced, and never block saving
+  when the lookup fails.
 - `[x]` **IOS-CUR-009**: When the user types in the My List search field, the
   system shall show only items whose description or category contains the query
   (case- and diacritic-insensitive); an empty query shall show the full list; a
