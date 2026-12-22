@@ -20,6 +20,10 @@ This document is for and by Agents such as Claude and Gemini. It's goal is that 
 - **Impact:** Checks might warn about "soft limits" (300MB), but the app still runs.
 - **Mitigation:** Only install necessary browser engines (e.g., `playwright install chromium`). Clean up cached files if possible.
 
+### Sentry-enabled production startup
+- **Release gate:** The SDK is initialized only in configured production or explicit opt-in runs, so ordinary pytest can pass even when a new SDK makes production fail to boot. Exercise the real installed SDK in a subprocess with synthetic storage and an in-memory capture transport; do not use the production DSN.
+- **Sentry 3.x:** Use trace-lifecycle session profiling rather than the removed transaction profiler option. Set data-collection rules explicitly: a major SDK version must not start collecting family request bodies, cookies, credentials, user identity, query parameters, local variables, database parameter values, or task message data by default. Keep errors and existing trace/profiling rates intact. See the [upstream migration guide](https://github.com/getsentry/sentry-python/blob/master/MIGRATION_GUIDE.md) and [data collection reference](https://docs.sentry.io/platforms/python/data-management/data-collected/).
+
 ## 🧪 Testing
 
 ### 1. Database Isolation (`flask run` vs `pytest`)

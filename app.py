@@ -39,7 +39,26 @@ def create_app(config_name=None):
                 SqlalchemyIntegration(),
             ],
             traces_sample_rate=1.0,
-            profiles_sample_rate=1.0,
+            # SDK 3 removed transaction profiling. Keep profiling tied to
+            # active traces and preserve the configured sampling rates.
+            profile_session_sample_rate=1.0,
+            profile_lifecycle="trace",
+            # SDK 3's collection defaults are more permissive. This family
+            # application needs diagnostics, not request, gift, or auth data.
+            data_collection={
+                "user_info": False,
+                "cookies": {"mode": "off"},
+                "http_headers": {"request": {"mode": "off"}},
+                "http_bodies": [],
+                "url_query_params": {"mode": "off"},
+                "database_query_data": False,
+                "queues": False,
+                "stack_frame_variables": False,
+                "gen_ai": {"inputs": False, "outputs": False},
+                "mcp": {"inputs": False, "outputs": False},
+                "graphql": {"document": False, "variables": False},
+            },
+            max_request_body_size="never",
             environment=_app_env
         )
 
