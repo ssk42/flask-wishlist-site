@@ -22,3 +22,23 @@ The retirement script replaces and unregisters only its own root registration.
 It does not intercept requests, wipe caches, discard saved preferences or touch
 the old static-scoped registration. The browser regression activates a worker
 on this exact root URL and then exercises retirement through the running app.
+
+## Check the public edge before switching stages
+
+Once the cache-policy change is deployed, run the read-only verifier from a
+checkout containing the exact checked release commit:
+
+```sh
+python3 scripts/verify-public-wishlist-worker.py --expected-main <FULL_CHECKED_SHA> --stage retirement
+```
+
+Use `--stage active` after the activation release, and `--stage retirement`
+again after a rollback. The checker reads committed worker and registration
+script bytes; checks the canonical public worker, current and stale
+conditional validators, and CDN cache policy; then verifies the registration
+script and unauthenticated login shell select the intended stage. It does not
+change the CDN, log in, fetch gift records, or bypass the cache with a nonce.
+A nonzero exit means the observed public route did not establish a safe
+stage: resolve the mismatch before activating or declaring rollback complete.
+This check does not replace the browser retirement regression or the ordinary
+release gates.
