@@ -29,17 +29,22 @@ completion handler via a continuation (:92-109).
 Form: description (multi-line), price (decimal), priority Picker (default Medium).
 The shared URL shown as a caption footer. `ProgressView` + "Looking up details…"
 while prefilling; error text when `vm.error` set. Save disabled unless
-`vm.canSubmit && !saving && !vm.needsLogin`. `.task` triggers `vm.prefill`, then
-seeds price text. Carries its own `wlShareBg` color (the app target's
+`vm.canSubmit && !saving && !vm.needsLogin`. `.task` triggers `vm.prefill`.
+Price text and its edit state are owned by the view model so clearing it is
+not mistaken for an untouched value. Save snapshots the visible draft at the
+button tap, before starting the asynchronous submission. Carries its own `wlShareBg` color (the app target's
 `Theme.swift` is not linked into the extension process).
 
 ### `ShareItemViewModel` — `ios/WishlistKit/ViewModels/ShareItemViewModel.swift`
 - `draft` is a **public var** (user-editable, :9); `prefill(urlString:)` (:20-38)
   always sets `draft.link = urlString` first, then `client.fetchMetadata`
-  best-effort — description only if non-empty, plus price/imageURL; metadata
+  best-effort — nonempty fetched description only into an untouched nil field,
+  price only if it has not been manually edited (including an explicit clear),
+  and imageURL only if unset. Stale responses are discarded; metadata
   failure stays silent except `APIError.unauthorized` → `needsLogin = true`.
 - `canSubmit` = non-empty trimmed description (:41-43).
-- `submit() -> Bool` (:46-62): `client.createItem(draft)`, sets `needsLogin` on
+- `submit(draft:) -> Bool`: validates and posts the tapped snapshot with
+  `client.createItem`, sets `needsLogin` on
   401, validation message on 400, generic "Couldn't save. Try again." otherwise.
 
 ## Decisions & Alternatives
