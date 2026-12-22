@@ -10,10 +10,12 @@ items. Client mirror of `boundary-owner`'s `item-curation`.
 ## Artifacts
 - **LLD**: [docs/intent/boundary-ios/ios-curation.md](../../intent/boundary-ios/ios-curation.md)
 - **EARS Specs**: [docs/intent/boundary-ios/ios-curation/ios-curation-specs.md](../../intent/boundary-ios/ios-curation/ios-curation-specs.md)
-- **Tests**: `ios/WishlistKitTests/MyListViewModelTests.swift`
+- **Tests**: `ios/WishlistKitTests/MyListViewModelTests.swift`,
+  `ios/WishlistKitTests/ItemMetadataFormStateTests.swift`
 - **Code**: `ios/Wishlist/Views/MyListView.swift`, `ios/Wishlist/Views/ItemEditView.swift`,
   `ios/Wishlist/Views/FilterBar.swift` (shared filter menu),
   `ios/WishlistKit/ViewModels/MyListViewModel.swift`,
+  `ios/WishlistKit/ViewModels/ItemMetadataFormState.swift`,
   `ios/WishlistKit/TextSearch.swift` (shared substring matcher),
   `ios/Wishlist/Theme.swift` (shared design system)
 
@@ -34,7 +36,8 @@ items. Client mirror of `boundary-owner`'s `item-curation`.
    renders badges/actions (IOS-CUR-007).
 3. **Metadata prefill in the form** — "Fetch details" fills empty description/price
    from the link's metadata via `MyListViewModel.prefill(url:)`, never clobbering
-   user input (IOS-CUR-008).
+   user input; a per-request revision check rejects edits (including clears and
+   restored links) made while the asynchronous lookup is pending (IOS-CUR-008).
 4. **`Theme.swift` is listed here** as the shared dependency of all view segments,
    documented once at this segment.
 5. **My List search** — VM-held query, `filteredItems` over description+category,
