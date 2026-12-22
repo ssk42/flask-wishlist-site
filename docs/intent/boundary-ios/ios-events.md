@@ -55,8 +55,9 @@ are excluded by the server contract, never by client filtering.
   (IOS-EVT-011).
 - **Event association** (`ItemDraft.eventID` → `ItemEditView` picker ←
   `MyListView.events`): the draft carries optional `eventID`, serialized as
-  `event_id` and omitted when nil (nil-dropping stays solely in
-  `APIClient.sendRaw`, as with every other optional field). The form offers a
+  `event_id`. An untouched empty selection is omitted by `APIClient.sendRaw`;
+  choosing None on an already linked item sends an explicit null so the API
+  removes the association. The form offers a
   Menu picker of events by name plus None, prefilled from `item?.eventID` on
   edit; the list is fetched best-effort by `MyListView` and the picker hides
   when it is empty (IOS-EVT-012).
@@ -129,7 +130,7 @@ are excluded by the server contract, never by client filtering.
 7. ✅ Event-detail item taps present the existing `DeepLinkDetailView` cover
    (owner resolved from the roster); masked rows mean no claim UI (IOS-EVT-011).
 8. ✅ Owner item forms offer an event picker from the events list; save
-   persists `event_id`, None means nil/unlinked and omitted (IOS-EVT-012).
+   persists `event_id`; choosing None removes an existing link (IOS-EVT-012).
 9. ✅ `/events/<id>` links route to the Events tab + event detail for push and
    in-app taps via one shared `ItemLink.eventID(from:)` parser with a
    pending-event handoff mirroring `OpenTarget.pendingOwnerID` (IOS-EVT-013).
