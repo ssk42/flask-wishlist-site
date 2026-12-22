@@ -6,19 +6,19 @@ from collections import OrderedDict, defaultdict
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
-import pandas as pd
 from flask import (
     Blueprint, render_template, request, redirect, url_for,
-    flash, abort, send_file, current_app, session
+    flash, abort, current_app, session
 )
 from flask_login import login_required, current_user
-from sqlalchemy import case
+from sqlalchemy import case, or_
 from sqlalchemy.orm import joinedload, selectinload
 from services.navigation_counts import seed_claim_summary
 
 from models import db, User, Item, Event, Comment, Contribution
 from config import PRIORITY_CHOICES, STATUS_CHOICES
 from services.utils import get_items_url_with_filters
+from services.wishlist_exports import excel_download
 from services.form_validators import FormValidator, validate_item_fields
 from services.session_filter_manager import SessionFilterManager
 from services import item_service
@@ -89,8 +89,28 @@ def _item_card_response(item, message, category):
         flash(message, category)
         card_html = render_template('partials/_dashboard_item_card.html', item=item)
         flash_html = render_template('partials/_flash_messages.html')
-        return card_html + flash_html
-    return render_template('partials/_item_card.html', item=item, default_image_url=DEFAULT_IMAGE_URL)
+        html = card_html + flash_html
+    else:
+        html = render_template('partials/_item_card.html', item=item, default_image_url=DEFAULT_IMAGE_URL)
+    if request.args.get('source') == 'quick-view':
+        return html, 200, {'X-Wishlist-Quick-View-Result': 'updated'}
+    return html
+
+
+def _item_action_error(message, category):
+    if request.headers.get('HX-Request') and request.args.get('source') == 'quick-view':
+        # Keep the viewer on the current gift. A dashboard reload could
+        # otherwise return cached markup and hide the rejection message.
+        return message, 409, {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'X-Wishlist-Quick-View-Result': 'rejected',
+        }
+    flash(message, category)
+    if request.headers.get('HX-Request'):
+        # @spec GIV-CLM-029: update the existing alert, not the focused card.
+        # Following a redirect here would inject a full page into the card.
+        return render_template('partials/_flash_messages.html'), 200, {'HX-Reswap': 'none'}
+    return redirect(get_items_url_with_filters())
 
 
 def _parse_contribution_amount():
@@ -158,7 +178,8 @@ def items_list():
             query = query.filter(Item.user_id == user_filter)
 
         if status_filter:
-            query = query.filter(Item.status == status_filter)
+            # Like the API, status filters only include gifts the viewer can give.
+            query = query.filter(Item.status == status_filter, Item.user_id != current_user.id)
 
     if priority_filter:
         query = query.filter(Item.priority == priority_filter)
@@ -179,7 +200,7 @@ def items_list():
 
     sort_columns = {
         'price': Item.price,
-        'status': Item.status,
+        'status': case((Item.user_id == current_user.id, 'Your Item'), else_=Item.status),
         'description': Item.description,
         'category': Item.category,
         'created': Item.id,
@@ -199,14 +220,9 @@ def items_list():
     totals_dict = defaultdict(lambda: {'count': 0, 'total': 0.0})
     grouped_items = OrderedDict()
     for item in all_items:
-        # Archived items never contribute to summary totals.
-        if item.archived_at is not None:
-            pass
-        # For summary totals, exclude the current user's own claimed/purchased items to preserve surprise
-        elif item.user_id == current_user.id and item.status in ['Claimed', 'Purchased']:
-            # Skip adding to totals_dict for surprise protection
-            pass
-        else:
+        # Neither archived items nor the viewer's own items belong in status
+        # statistics. Counts for any status otherwise change when gifts are claimed.
+        if item.archived_at is None and item.user_id != current_user.id:
             key = (item.user_id, item.status)
             totals_dict[key]['count'] += 1
             if item.price:
@@ -229,7 +245,11 @@ def items_list():
 
     summary_rows.sort(key=lambda row: ((row['user'].name if row['user'] else ''), row['status']))
     event_options = Event.query.order_by(Event.date.desc()).all()
-    status_options = [value for value, in db.session.query(Item.status).filter(Item.status.isnot(None)).distinct().order_by(Item.status)]
+    status_options = [
+        value for value, in db.session.query(Item.status)
+        .filter(Item.status.isnot(None), Item.user_id != current_user.id)
+        .distinct()
+    ]
     status_options = sorted(set(status_options + STATUS_CHOICES + ['Archived']))
 
     active_filters = {
@@ -324,7 +344,11 @@ def submit_item():
             db.session.commit()
             _remember_submission(submission_token, new_item.id)
             current_app.logger.info(f'Item created by user_id={current_user.id}: {description[:50]}')
-            flash('Item added to your wishlist!', 'success')
+            # @spec VW-UI-012: keep the saved view even if the new gift may be hidden.
+            if SessionFilterManager().has_saved_visibility_filters():
+                flash('Item added to your wishlist! Filters may hide it here.', 'success_my_requests')
+            else:
+                flash('Item added to your wishlist!', 'success')
             return redirect(get_items_url_with_filters())
         except Exception as exc:
             current_app.logger.error(f'Failed to create item for user_id={current_user.id}: {str(exc)}', exc_info=True)
@@ -347,9 +371,13 @@ def edit_item(item_id):
     """Edit an existing item."""
     item = _get_item_or_404(item_id)
 
-    # Get upcoming events for the dropdown (only for item owner)
-    today = datetime.date.today()
-    upcoming_events = Event.query.filter(Event.date >= today).order_by(Event.date.asc()).all()
+    # @spec OWN-ITEM-024: keep the already linked event in the owner's picker.
+    editable_events = []
+    if item.user_id == current_user.id:
+        event_filter = Event.date >= datetime.date.today()
+        if item.event_id is not None:
+            event_filter = or_(event_filter, Event.id == item.event_id)
+        editable_events = Event.query.filter(event_filter).order_by(Event.date.asc()).all()
 
     if request.method == 'POST':
         form_data = request.form.to_dict()
@@ -381,7 +409,7 @@ def edit_item(item_id):
                     flash('Failed to update status. Please try again.', 'danger')
                     return render_template('edit_item.html', item=item, current_user=current_user,
                                            status_choices=STATUS_CHOICES, priority_choices=PRIORITY_CHOICES,
-                                           events=upcoming_events, form_data=form_data)
+                                           events=editable_events, form_data=form_data)
         else:
             # Owner can edit all fields
             validator = FormValidator(form_data)
@@ -391,7 +419,8 @@ def edit_item(item_id):
             image_url = validator.optional('image_url')
             quantity = validator.parse_int('quantity', 'Quantity must be a valid number.',
                                            min_value=1, max_value=99, range_error='Quantity must be between 1 and 99.')
-            event_id = validator.parse_int('event_id')
+            # An explicit blank unlinks the event; a missing field leaves it alone.
+            event_id = validator.parse_int('event_id') if 'event_id' in form_data else item.event_id
             priority = validator.choice('priority', PRIORITY_CHOICES, error_message='Please choose a valid priority.')
             validate_item_fields(validator, description, link, image_url, price, event_id)
 
@@ -400,7 +429,7 @@ def edit_item(item_id):
                     flash(error, 'danger')
                 return render_template('edit_item.html', item=item, current_user=current_user,
                                        status_choices=STATUS_CHOICES, priority_choices=PRIORITY_CHOICES,
-                                       events=upcoming_events, form_data=form_data)
+                                       events=editable_events, form_data=form_data)
 
             item.description = description
             item.link = link
@@ -425,11 +454,11 @@ def edit_item(item_id):
                 flash('Failed to update item. Please try again.', 'danger')
                 return render_template('edit_item.html', item=item, current_user=current_user,
                                        status_choices=STATUS_CHOICES, priority_choices=PRIORITY_CHOICES,
-                                       events=upcoming_events, form_data=form_data)
+                                       events=editable_events, form_data=form_data)
 
     return render_template('edit_item.html', item=item, current_user=current_user,
                            status_choices=STATUS_CHOICES, priority_choices=PRIORITY_CHOICES,
-                           events=upcoming_events,
+                           events=editable_events,
                            form_data=_item_form_data(item, _new_submission_token()))
 
 
@@ -440,14 +469,12 @@ def claim_item(item_id):
     """Claim an item for purchase."""
     item = _get_item_or_404(item_id)
     if item.archived_at is not None:
-        flash('This item is archived.', 'warning')
-        return redirect(get_items_url_with_filters())
+        return _item_action_error('This item is archived.', 'warning')
 
     try:
         item_service.claim_item(item, current_user.id)
     except ItemActionError as err:
-        flash(err.message, 'warning')
-        return redirect(get_items_url_with_filters())
+        return _item_action_error(err.message, 'warning')
 
     # For htmx requests, return the updated item card
     if request.headers.get('HX-Request'):
@@ -464,14 +491,12 @@ def unclaim_item(item_id):
     """Unclaim an item back to Available status."""
     item = _get_item_or_404(item_id)
     if item.archived_at is not None:
-        flash('This item is archived.', 'warning')
-        return redirect(get_items_url_with_filters())
+        return _item_action_error('This item is archived.', 'warning')
 
     try:
         item_service.unclaim_item(item, current_user.id)
     except ItemActionError:
-        flash('You cannot unclaim this item.', 'danger')
-        return redirect(get_items_url_with_filters())
+        return _item_action_error('You cannot unclaim this item.', 'danger')
 
     if request.headers.get('HX-Request'):
         return _item_card_response(item, f'You have unclaimed "{item.description}".', 'info')
@@ -487,15 +512,18 @@ def get_item_modal(item_id):
     item = db.session.get(Item, item_id)
     if item is None:
         return 'Item not found', 404
-    return render_template('partials/_item_quick_view.html', item=item)
+    modal_context = 'items' if request.args.get('context') == 'items' else 'dashboard'
+    return render_template('partials/_item_quick_view.html', item=item, modal_context=modal_context)
 
 
 @bp.route('/items/<int:item_id>/split-modal')
 @login_required
 def get_split_modal(item_id):
-    # @spec GIV-SPL-008
-    """Get split gift modal content for dynamic loading."""
+    # @spec GIV-SPL-008, OWN-VIS-003
+    """Show split coordination only to gift givers."""
     item = _get_item_or_404(item_id)
+    if item.user_id == current_user.id:
+        abort(404)
 
     return render_template('partials/_split_modal.html', item=item, default_image_url=DEFAULT_IMAGE_URL)
 
@@ -719,12 +747,7 @@ def export_my_status_updates():
         'Price': [item.price for item in items],
         'Updated By': [item.last_updated_by.name for item in items]
     }
-    df = pd.DataFrame(data)
-
-    filename = f'status_updates_by_{current_user.name}.xlsx'
-    df.to_excel(filename, index=False)
-
-    return send_file(filename, as_attachment=True)
+    return excel_download(data, f'status_updates_by_{current_user.name}.xlsx')
 
 
 @bp.route('/items/<int:item_id>/split', methods=['POST'])

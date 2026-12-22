@@ -1,13 +1,37 @@
-# Deploying API v1 to the home server (hp-server)
+# Deploying Wishlist on the home server
 
-Runbook for getting `/api/v1` (the iOS app's backend) onto `hp-server`, alongside
-the existing website. Written to be executed **by hand over SSH**, with stop
-points where you paste output back before anything mutates data.
+[The current hosted Wishlist](https://gifts.stevereitz.dev) is served by the
+`flask_app` container in the home server’s existing `~/home-server` Compose
+project. Its app checkout is `~/home-server/flask-app`, and the application
+is baked into the container image. Use a machine with authorized LAN SSH access
+and confirm the current serving image and commit before each release.
 
-**Why by hand:** Claude's shell can reach the internet and the router but not LAN
-peer hosts, so it cannot SSH to `192.168.1.251` itself. Your terminal can.
+The GitHub Heroku workflow is a separate target and does not deploy this server.
+The numbered phases below document the original API v1 rollout. They are not
+instructions to repeat initial provisioning, backfill or migrations for every
+release. Before a routine release, check the current CI and deployed revision,
+choose the narrowest suitable deploy path, and preserve a verified rollback.
+Do not copy environment values or gift records into a deploy log or status note.
 
 The deploy requires a readable, clean Wishlist checkout on the host. If the checkout is missing, unreadable, or has local changes, stop before fetching or switching branches and resolve the checkout separately.
+
+For an already configured host, first verify CI succeeded on the exact reviewed
+main commit you intend to serve, then pass its full SHA from the LAN-connected
+computer:
+
+```sh
+bash scripts/deploy-home-server.sh --expected-main "$CHECKED_MAIN_COMMIT"
+```
+
+The script refuses to run if upstream main no longer matches that SHA or the
+host checkout is not clean and on main. It checks the same SHA and clean status
+again before building. Do not substitute a newer main revision without checking
+it first. If the script pauses Watchtower, it restores it on normal exit or a
+recoverable failure; it leaves an initially stopped Watchtower stopped.
+
+The database backup is written privately to a unique file. Only a completed, non-empty dump is published as a release backup. The deploy stops before changing containers if the remote command fails or does not confirm that it published the backup. An earlier backup is never overwritten.
+
+The full deploy helper waits for the services to start, requires an HTTP 200 from the origin login, and requires the worker to answer. It stops and reports a failure if any of those checks fail. It then checks a temporary API session via `/api/v1/me` and then revokes it. It does not fetch gift records or log the login response. Set `WISHLIST_API_SMOKE_EMAIL` in the host environment to override the existing smoke account.
 
 ## Facts established so far
 
@@ -76,6 +100,8 @@ Four consequences that change this deploy:
   (requires `docker compose build`).
 - The container's `DATABASE_URL` / `FAMILY_PASSWORD` / `REDIS_URL` wiring.
 - The live Alembic revision.
+
+For releases that change only CSS or templates, see the [web-only rollout checklist](DEPLOY_WEB_ONLY.md) before using the full application deploy below.
 
 ## What this deploy changes
 
@@ -238,36 +264,11 @@ docker exec <PG_CONTAINER> psql -U <PGUSER> -d <PGDATABASE> -c '\dt' | grep -E '
 
 ## Phase 6 — Restart and verify
 
-```bash
-# systemd
-sudo systemctl restart <WISHLIST_UNIT>   # name from Phase 0
-sudo systemctl status  <WISHLIST_UNIT> --no-pager | head -15
-# docker
-docker compose up -d web-prod && docker compose logs --tail=30 web-prod
-```
+For the serving home-server target, use the checked release helper at the top of this page. It publishes a private backup before changing containers, waits for the web app and worker, and prints the live schema where available. Continue only when the backup confirmation is present, the origin login returns `200`, the worker responds, and the temporary API session check succeeds and logs out.
 
-Smoke-test the API from the server itself (replace the family code if changed):
+Set a distinct production `FAMILY_PASSWORD` through the host’s private environment. Do not copy an example value, print a login response, save a token to a shared temporary location, or fetch real gift data for a release smoke test. Exercise claim privacy with synthetic test fixtures instead.
 
-```bash
-curl -s -o /tmp/login.json -w 'login: %{http_code}\n' \
-  -X POST http://localhost:5000/api/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"sthreitz@gmail.com","family_code":"wishlist2025"}'
-cat /tmp/login.json
-```
-
-Expect `200` and `{"token":"…","user":{…}}`. Then confirm the token works and
-**surprise protection holds** — your own items must come back with no `status`
-field at all:
-
-```bash
-TOKEN=$(python3 -c "import json;print(json.load(open('/tmp/login.json'))['token'])")
-curl -s http://localhost:5000/api/v1/users -H "Authorization: Bearer $TOKEN" | head -c 300; echo
-curl -s http://localhost:5000/api/v1/items -H "Authorization: Bearer $TOKEN" | head -c 400; echo
-```
-
-Also check the **website still works** (this deploy touched shared price-fetching
-code): load a couple of pages and refresh a price on an item.
+Independently confirm the exact running images and changed runtime files, the expected schema, and public static asset contents when assets changed. Check that the unrelated Compose services stayed in place and that Watchtower returned to its original state.
 
 ---
 
@@ -294,18 +295,13 @@ Two caveats:
 
 ## Rollback
 
-```bash
-# 1. Revert the code
-cd <APP_DIR> && git checkout <PREVIOUS_SHA> && sudo systemctl restart <UNIT>
+Before a full rollout, record the clean serving checkout’s exact revision, schema revision, and the running image IDs of `flask_app`, `celery_worker`, and `beat`. Keep each verified running image under a distinct rollback tag. Verify the tags before starting a build.
 
-# 2. Undo the migration (drops api_token + device — they hold only device
-#    registrations and API tokens, so this loses nothing but forces re-login)
-export FLASK_APP=app.py && .venv/bin/flask db downgrade 4a8b3c9d1e2f
+If a release command fails, inspect which phase finished and what is serving before retrying. Recheck the clean checkout, Compose state, schema, private backup confirmation, and Watchtower. A missing confirmation does not by itself establish whether the runtime changed.
 
-# 3. Or restore wholesale from the Phase 2 backup
-cp ~/wishlist-backup-<STAMP>.sqlite instance/wishlist.sqlite    # SQLite
-# docker exec -i <PG> psql -U <USER> -d <DB> < ~/wishlist-backup-<STAMP>.sql
-```
+If the schema did not change and the previous images are verified as compatible, roll back only the affected Wishlist services to those verified images. Keep unrelated containers and the database untouched. Verify origin login, worker readiness, asset contents, and serving image IDs, then reconcile the clean source checkout with the restored revision without changing upstream main. Use the [web-only release checklist](DEPLOY_WEB_ONLY.md) for a web-only rollback.
+
+A schema change needs its own reviewed restoration plan. Do not run a database downgrade or restore over live data as a routine rollback step.
 
 ---
 
@@ -421,7 +417,7 @@ internet — including `/api/v1`. Worth doing before or soon after this deploy:
   per-process memory, so `5/min` on login is per-worker and resets on restart.
   Adding a redis service fixes this *and* unblocks Celery/push.
 - **Confirm the family code is strong.** It is the only credential for both the
-  website and the API; the config default (`wishlist2025`) should not be what's
+  website and the API; the development configuration default should not be what's
   running in production.
 - **Prefer HTTPS via the tunnel** for the iOS app's base URL — a Cloudflare
   hostname gives you TLS for free, which means no ATS exceptions in the app and

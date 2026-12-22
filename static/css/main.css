@@ -52,6 +52,8 @@
     /* Sidebar */
     --sidebar-width: 72px;
     --sidebar-expanded: 240px;
+    --nav-current-background: #f3e8ff;
+    --nav-current-text: #4c1d95;
 
     /* Typography */
     --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
@@ -72,6 +74,9 @@
     --danger-color: #f87171;
     --warning-color: #fbbf24;
     --info-color: #818cf8;
+
+    --nav-current-background: var(--surface-elevated);
+    --nav-current-text: var(--text-primary);
 
     /* Surfaces - Deep Warm Gray */
     --background-color: #1c1917;
@@ -1225,7 +1230,7 @@ body::after {
     transition: width 0.3s ease;
 }
 
-.sidebar:hover {
+.sidebar:hover:not(.is-hover-dismissed) {
     width: var(--sidebar-expanded);
 }
 
@@ -1252,7 +1257,7 @@ body::after {
     transition: opacity 0.2s ease;
 }
 
-.sidebar:hover .sidebar-brand-text {
+.sidebar:hover:not(.is-hover-dismissed) .sidebar-brand-text {
     opacity: 1;
 }
 
@@ -1283,8 +1288,15 @@ body::after {
 }
 
 .sidebar-link.active {
-    background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
-    color: white;
+    background: var(--nav-current-background);
+    color: var(--nav-current-text);
+    box-shadow: inset 3px 0 var(--primary-color);
+}
+
+@media (forced-colors: active) {
+    .sidebar-link.active {
+        border-inline-start: 3px solid Highlight;
+    }
 }
 
 .sidebar-link-icon {
@@ -1300,8 +1312,30 @@ body::after {
     transition: opacity 0.2s ease;
 }
 
-.sidebar:hover .sidebar-link-text {
+.sidebar:hover:not(.is-hover-dismissed) .sidebar-link-text {
     opacity: 1;
+}
+
+/* The sidebar changes size and reveals labels without animation on request. */
+@media (prefers-reduced-motion: reduce) {
+    .sidebar,
+    .sidebar-brand-text,
+    .sidebar-link,
+    .sidebar-link-text {
+        transition: none;
+    }
+}
+
+/* Keyboard focus reveals the same labels as a pointer, without requiring hover. */
+@supports selector(.sidebar:has(:focus-visible)) {
+    .sidebar:has(:focus-visible):not(.is-focus-dismissed) {
+        width: var(--sidebar-expanded);
+    }
+
+    .sidebar:has(:focus-visible):not(.is-focus-dismissed) .sidebar-brand-text,
+    .sidebar:has(:focus-visible):not(.is-focus-dismissed) .sidebar-link-text {
+        opacity: 1;
+    }
 }
 
 .sidebar-badge {
@@ -1480,6 +1514,11 @@ body::after {
 
     .mobile-tab.active {
         color: var(--primary-color);
+    }
+
+    .mobile-tab.active > span {
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
     }
 
     .mobile-tab-icon {

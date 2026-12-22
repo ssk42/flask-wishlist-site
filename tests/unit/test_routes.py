@@ -1,4 +1,4 @@
-from pathlib import Path
+from io import BytesIO
 
 import pytest
 
@@ -56,10 +56,10 @@ def test_submit_item_get_returns_blank_form(client, login):
     assert b"Add a new wishlist item" in response.data
 
 
-def test_items_filtered_by_status(client, app, login, user):
+def test_items_filtered_by_status(client, app, login, other_user):
     # @spec VW-FEED-005
     with app.app_context():
-        user_obj = db.session.get(User, user)
+        user_obj = db.session.get(User, other_user)
         available = Item(
             description="Board Game",
             status="Available",
@@ -443,53 +443,54 @@ def test_delete_item_not_owner(client, app, user, other_user):
     assert b"do not have permission" in response.data
 
 
-def test_export_items_creates_excel(client, app, user):
+# @spec VW-FEED-011, VW-FEED-016
+def test_export_items_streams_excel(client, app, user, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+
     login_via_post(client, "test@example.com")
     with app.app_context():
-        db.session.add(
-            Item(
-                description="Exported",
-                status="Available",
-                priority="High",
-                user_id=user,
-            )
-        )
+        db.session.add(Item(description="Exported", status="Available", priority="High", user_id=user))
         db.session.commit()
 
-    target = Path("allWishlistItems.xlsx")
-    if target.exists():
-        target.unlink()
-
+    monkeypatch.chdir(tmp_path)
     response = client.get("/export_items")
 
     assert response.status_code == 200
-    assert target.exists()
-    target.unlink()
+    assert response.headers["Content-Disposition"] == "attachment; filename=allWishlistItems.xlsx"
+    with BytesIO(response.data) as data:
+        workbook = load_workbook(data, read_only=True)
+        try:
+            rows = list(workbook.active.values)
+        finally:
+            workbook.close()
+    assert rows[0] == ("User", "Description", "Link", "Comment", "Price", "Year")
+    assert rows[1][:2] == ("Test User", "Exported")
+    assert not list(tmp_path.iterdir())
 
 
-def test_export_my_status_updates(client, app, user, other_user):
+# @spec VW-FEED-016
+def test_export_my_status_updates_streams_excel(client, app, user, other_user, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+
     with app.app_context():
-        item = Item(
-            description="Status Export",
-            status="Claimed",
-            priority="Low",
-            user_id=other_user,
-            last_updated_by_id=user,
-        )
-        db.session.add(item)
+        db.session.add(Item(description="Status Export", status="Claimed", price=23,
+                            priority="Low", user_id=other_user, last_updated_by_id=user))
         db.session.commit()
-
     login_via_post(client, "test@example.com")
-
-    filename = Path(f"status_updates_by_Test User.xlsx")
-    if filename.exists():
-        filename.unlink()
+    monkeypatch.chdir(tmp_path)
 
     response = client.get("/export_my_status_updates")
 
     assert response.status_code == 200
-    assert filename.exists()
-    filename.unlink()
+    assert response.headers["Content-Disposition"] == 'attachment; filename="status_updates_by_Test User.xlsx"'
+    with BytesIO(response.data) as data:
+        workbook = load_workbook(data, read_only=True)
+        try:
+            rows = list(workbook.active.values)
+        finally:
+            workbook.close()
+    assert rows == [("Description", "Status", "Price", "Updated By"), ("Status Export", "Claimed", 23, "Test User")]
+    assert not list(tmp_path.iterdir())
 
 
 def test_register_commit_failure_rolls_back(client, monkeypatch):
@@ -1186,14 +1187,14 @@ def test_unclaim_item_htmx_dashboard_context(client, app, login, user, other_use
     assert b"glass-card" in response.data or b"item-card" in response.data
 
 
-def test_get_split_modal(client, app, login, user):
-    """Test that get_split_modal returns modal HTML for valid item."""
+def test_get_split_modal(client, app, login, other_user):
+    """Test that get_split_modal returns modal HTML to a giver."""
     with app.app_context():
         item = Item(
             description="Split Modal Item",
             status="Available",
             priority="Medium",
-            user_id=user,
+            user_id=other_user,
             price=100.00,
         )
         db.session.add(item)

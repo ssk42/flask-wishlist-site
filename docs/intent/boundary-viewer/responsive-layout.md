@@ -57,6 +57,10 @@ fits, nothing changes; desktop rendering is unaffected.
   asynchronous decoding attributes on the item-card and quick-view
   images.
 
+## Desktop sidebar expansion
+
+The desktop sidebar expands over the page on pointer hover without shifting the main content. While it is expanded, Escape collapses the overlay without altering keyboard focus. The sidebar stays collapsed while the pointer remains over it, and expands normally on the next hover. An open dialog owns Escape, and the mobile tab bar does not use this behavior (VW-RSP-007).
+
 ## Small-viewport rules (≤768px)
 - The mobile tab bar pads for the device safe-area inset, and the
   floating action button and the main content's bottom clearance are

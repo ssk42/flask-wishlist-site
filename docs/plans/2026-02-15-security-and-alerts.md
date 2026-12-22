@@ -903,7 +903,7 @@ def test_price_drop_shows_notification(page: Page, live_server, authenticated_us
     page.goto(f"{live_server.url()}/logout")
     page.goto(f"{live_server.url()}/login")
     page.fill('input[name="email"]', "other@example.com")
-    page.fill('input[name="password"]', "wishlist2025")  # Family password
+    page.fill('input[name="password"]', "<development-only default>")  # Family password
     page.click('button[type="submit"]')
     page.wait_for_load_state('networkidle')
 
