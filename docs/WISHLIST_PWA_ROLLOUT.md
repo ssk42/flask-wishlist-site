@@ -8,7 +8,12 @@ worker](https://web.dev/learn/pwa/update) if a worker file is deleted.
    `/wishlist-offline-worker.js`. The app still registers the legacy
    static-scoped worker and never registers this new URL. Verify that the
    public retirement URL returns HTTP 200 with a JavaScript content type and
-   the exact checked-in bytes.
+   the exact checked-in bytes. Both origin and edge must prohibit storing
+   this script, and the public response must not be an aged cache hit. The
+   root worker uses a content-derived validator, so equal-size builds with
+   the same filesystem timestamp cannot share a validator. Other static
+   assets retain their existing policy. If an intermediary overrides the
+   no-store response, resolve that before activating the worker.
 2. Record this release and its rollback images before activating the offline
    feature. The activation release will serve the real offline handler at the
    same root URL and register it from the app shell.

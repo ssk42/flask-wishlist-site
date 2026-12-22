@@ -1,6 +1,7 @@
 """Flask application factory and configuration."""
 
 import os
+import hashlib
 import logging
 import click
 from flask import Flask, render_template, request, jsonify
@@ -19,6 +20,23 @@ from config import get_config
 
 # Import db and models from models.py
 from models import db, User, Event, Item, Notification
+
+
+
+def _worker_cache_headers(headers, path, url):
+    """Keep the same root worker URL safe to activate and retire."""
+    if url != "/wishlist-offline-worker.js":
+        return
+    # WhiteNoise's normal static max-age is appropriate for other assets but
+    # can be extended by the CDN. The worker must see the current bytes when
+    # an already-installed registration updates, including on rollback.
+    headers["Cache-Control"] = "no-store, max-age=0"
+    headers["CDN-Cache-Control"] = "no-store"
+    # WhiteNoise normally derives the ETag from file mtime and size. Use the
+    # actual script content so equal-size builds can never reuse that tag.
+    with open(path, "rb") as worker:
+        fingerprint = hashlib.file_digest(worker, "sha256").hexdigest()
+    headers["ETag"] = f'W/"sha256-{fingerprint}"'
 
 
 def create_app(config_name=None):
@@ -96,7 +114,9 @@ def create_app(config_name=None):
     cache.init_app(app)
 
     # Serve the app’s bundled assets regardless of the process working directory.
-    app.wsgi_app = WhiteNoise(app.wsgi_app, root=app.static_folder)
+    app.wsgi_app = WhiteNoise(
+        app.wsgi_app, root=app.static_folder, add_headers_function=_worker_cache_headers
+    )
 
     # Initialize login manager
     login_manager = LoginManager()
