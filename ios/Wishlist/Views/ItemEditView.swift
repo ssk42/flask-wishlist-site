@@ -17,9 +17,7 @@ struct ItemEditView: View {
     var events: [WishlistEvent] = []
 
     @Environment(\.dismiss) private var dismiss
-    @State private var description: String
-    @State private var link: String
-    @State private var priceText: String
+    @State private var metadataForm: ItemMetadataFormState
     @State private var category: String
     @State private var priority: String
     @State private var size: String
@@ -43,9 +41,11 @@ struct ItemEditView: View {
         self.onPrefill = onPrefill
         self.events = events
         _eventID = State(initialValue: item?.eventID)
-        _description = State(initialValue: item?.description ?? "")
-        _link = State(initialValue: item?.link ?? "")
-        _priceText = State(initialValue: item?.price.map { String($0) } ?? "")
+        _metadataForm = State(initialValue: ItemMetadataFormState(
+            description: item?.description ?? "",
+            link: item?.link ?? "",
+            priceText: item?.price.map { String($0) } ?? ""
+        ))
         _category = State(initialValue: item?.category ?? "")
         _priority = State(initialValue: item?.priority ?? "Medium")
         _size = State(initialValue: item?.size ?? "")
@@ -57,22 +57,18 @@ struct ItemEditView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Description", text: $description, axis: .vertical)
-                    TextField("Link (https://…)", text: $link)
+                    TextField("Description", text: $metadataForm.description, axis: .vertical)
+                    TextField("Link (https://…)", text: $metadataForm.link)
                         .keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
                     // @spec IOS-CUR-008
-                    if let onPrefill, !link.isEmpty {
+                    if let onPrefill, !metadataForm.link.isEmpty {
                         Button {
+                            let lookup = metadataForm.beginLookup()
                             prefilling = true
                             Task {
-                                let draft = await onPrefill(link)
-                                prefilling = false
-                                if let draft, description.isEmpty, let fetched = draft.description {
-                                    description = fetched
-                                }
-                                if let draft, priceText.isEmpty, let price = draft.price {
-                                    priceText = String(price)
-                                }
+                                defer { prefilling = false }
+                                let draft = await onPrefill(lookup.link)
+                                metadataForm.finishLookup(Task.isCancelled ? nil : draft, for: lookup)
                             }
                         } label: {
                             if prefilling {
@@ -83,7 +79,7 @@ struct ItemEditView: View {
                         }
                         .disabled(prefilling)
                     }
-                    TextField("Price", text: $priceText).keyboardType(.decimalPad)
+                    TextField("Price", text: $metadataForm.priceText).keyboardType(.decimalPad)
                     TextField("Category", text: $category)
                     Picker("Priority", selection: $priority) {
                         ForEach(priorities, id: \.self) { Text($0) }
@@ -110,7 +106,7 @@ struct ItemEditView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     // @spec IOS-CUR-005
-                    Button("Save") { save() }.disabled(description.isEmpty || saving)
+                    Button("Save") { save() }.disabled(metadataForm.description.isEmpty || saving)
                 }
             }
         }
@@ -120,9 +116,9 @@ struct ItemEditView: View {
         // @spec IOS-CUR-006
         saving = true
         let draft = ItemDraft(
-            description: description,
-            link: link.isEmpty ? nil : link,
-            price: Double(priceText),
+            description: metadataForm.description,
+            link: metadataForm.link.isEmpty ? nil : metadataForm.link,
+            price: Double(metadataForm.priceText),
             eventID: eventID,
             clearsEvent: item?.eventID != nil && eventID == nil,
             category: category.isEmpty ? nil : category,
