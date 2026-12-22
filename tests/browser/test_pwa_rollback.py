@@ -42,6 +42,9 @@ def test_rollback_retires_the_old_root_worker_without_wiping_browser_storage(
         assert retirement.ok
         assert "javascript" in retirement.headers["content-type"]
         assert "registration.unregister()" in retirement.text()
+        assert "no-store" in retirement.headers["cache-control"]
+        assert retirement.headers["cdn-cache-control"] == "no-store"
+        assert retirement.headers["etag"].startswith('W/"sha256-')
         page.evaluate("async () => (await navigator.serviceWorker.getRegistration('/')).update()")
         page.wait_for_function(
             """async () => !(await navigator.serviceWorker.getRegistrations())
