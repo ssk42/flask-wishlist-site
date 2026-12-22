@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 import sys
@@ -19,6 +20,7 @@ RUNTIME_FILES = (
 RUNTIME_DIRS = ("blueprints", "services", "templates", "static", "migrations")
 SHA = re.compile(r"[0-9a-f]{40}")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
+CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
 EXPECTED_ORIGINS = {
     "https://github.com/ssk42/flask-wishlist-site",
     "https://github.com/ssk42/flask-wishlist-site.git",
@@ -121,8 +123,10 @@ def capture(*args, cwd, label, input_bytes=None):
 
 def checkout_is_exact(checkout, expected):
     def git(*args):
-        return capture("git", *args, cwd=checkout, label="could not verify checkout").decode().strip()
+        return capture("git", "--no-replace-objects", *args, cwd=checkout, label="could not verify checkout").decode().strip()
 
+    if git("for-each-ref", "refs/replace"):
+        raise VerificationError("checkout has Git replacement refs")
     if git("remote", "get-url", "origin") not in EXPECTED_ORIGINS:
         raise VerificationError("unexpected Wishlist origin")
     if git("symbolic-ref", "--quiet", "--short", "HEAD") != "main":
@@ -136,7 +140,7 @@ def checkout_is_exact(checkout, expected):
 def source_manifest(checkout, expected):
     """Hash the committed Git blobs, not potentially ignored checkout changes."""
     paths = capture(
-        "git", "ls-tree", "-r", "-z", "--full-tree", expected, "--",
+        "git", "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-r", "-z", "--full-tree", expected, "--",
         *RUNTIME_FILES, *RUNTIME_DIRS, cwd=checkout, label="could not list runtime source",
     )
     manifest = {}
@@ -149,7 +153,7 @@ def source_manifest(checkout, expected):
         if mode not in ("100644", "100755") or kind != "blob":
             raise VerificationError("non-regular tracked runtime source")
         blob = capture(
-            "git", "cat-file", "blob", object_id,
+            "git", "--no-replace-objects", "cat-file", "blob", object_id,
             cwd=checkout, label="could not hash runtime source",
         )
         manifest[name] = hashlib.sha256(blob).hexdigest()
@@ -159,6 +163,14 @@ def source_manifest(checkout, expected):
     ):
         raise VerificationError("incomplete committed runtime source")
     return json.dumps(manifest, sort_keys=True).encode()
+
+
+def check_mount_destination(target):
+    if not isinstance(target, str) or not target.startswith("/"):
+        raise VerificationError("unexpected container mount destination")
+    normalized = posixpath.normpath("/" + target.lstrip("/"))
+    if normalized in ("/", "/app") or normalized.startswith("/app/"):
+        raise VerificationError("container mount overrides the verified application tree")
 
 
 def image_ids(compose_dir):
@@ -177,6 +189,8 @@ def image_ids(compose_dir):
             definition = config["services"][service]
             if (definition.get("image") or f'{config["name"]}-{service}') not in (tag, tag + ":latest"):
                 raise ValueError()
+            for volume in definition.get("volumes", []):
+                check_mount_destination(volume["target"])
     except (TypeError, KeyError, ValueError):
         raise VerificationError("unexpected Compose image mapping") from None
 
@@ -190,6 +204,27 @@ def image_ids(compose_dir):
             raise VerificationError(f"invalid image ID for {tag}")
         ids.append(value)
     return tuple(ids)
+
+
+def check_running_images(compose_dir, ids):
+    """Compare what Compose actually started with the verified image receipt."""
+    for service, expected_id in zip(SERVICES, ids):
+        running = capture(
+            "docker", "compose", "ps", "--status", "running", "-q", service,
+            cwd=compose_dir, label=f"could not find running {service}",
+        ).decode().strip()
+        if not CONTAINER_ID.fullmatch(running):
+            raise VerificationError(f"expected exactly one running {service} container")
+        details = capture(
+            "docker", "inspect", "--type", "container", "--format",
+            "{{.Image}} {{.State.Running}}{{println}}{{range .Mounts}}{{println .Destination}}{{end}}",
+            running, cwd=compose_dir, label=f"could not inspect running {service}",
+        ).decode().strip().splitlines()
+        if not details or details[0] != expected_id + " true":
+            raise VerificationError(f"running {service} image differs from the verified receipt")
+        for destination in details[1:]:
+            if destination:
+                check_mount_destination(destination)
 
 
 def run_candidate_checks(compose_dir, ids, manifest):
@@ -226,11 +261,15 @@ def main():
     parser.add_argument("--expected-main", required=True)
     parser.add_argument("--assert-ids", nargs=3, metavar="IMAGE_ID",
                         help="Recheck a previously verified receipt immediately before use")
+    parser.add_argument("--assert-running", action="store_true",
+                        help="Also verify the actual running containers after recreation")
     args = parser.parse_args()
     if not SHA.fullmatch(args.expected_main):
         parser.error("expected main must be a full lowercase commit SHA")
     if args.assert_ids is not None and not all(IMAGE_ID.fullmatch(value) for value in args.assert_ids):
         parser.error("invalid verified image IDs")
+    if args.assert_running and args.assert_ids is None:
+        parser.error("--assert-running requires a previously verified three-image receipt")
     compose_dir = Path.home() / "home-server"
     checkout = compose_dir / "flask-app"
     try:
@@ -241,6 +280,8 @@ def main():
             run_candidate_checks(compose_dir, ids, manifest)
         elif ids != tuple(args.assert_ids):
             raise VerificationError("verified image IDs changed")
+        if args.assert_running:
+            check_running_images(compose_dir, ids)
         checkout_is_exact(checkout, args.expected_main)
         if image_ids(compose_dir) != ids:
             raise VerificationError("candidate image IDs changed during verification")

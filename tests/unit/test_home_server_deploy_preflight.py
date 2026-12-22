@@ -109,8 +109,10 @@ case "$1" in
     [[ "$1" == *"scripts/verify-home-server-images.py"* && "$1" == *"--assert-ids 'sha256:$(printf '%064d' 1)' 'sha256:$(printf '%064d' 2)' 'sha256:$(printf '%064d' 3)'"* ]] || exit 73
     if [[ "$RELEASE_SCENARIO" == changed-before-up ]]; then exit 1; fi
     echo 'up' >> "$RELEASE_TRACE"
-    [[ "$1" == *'--wait --wait-timeout 120'* ]] || exit 73
+    [[ "$1" == *'--wait --wait-timeout 120'* && "$1" == *'--assert-running'* ]] || exit 73
     if [[ "$RELEASE_SCENARIO" == restart-error ]]; then exit 67; fi
+    echo 'verify-running' >> "$RELEASE_TRACE"
+    if [[ "$RELEASE_SCENARIO" == running-mismatch ]]; then exit 1; fi
     ;;
   *'scripts/verify-home-server-images.py'*'--expected-main '*)
     echo 'verify-images' >> "$RELEASE_TRACE"
@@ -279,11 +281,11 @@ def test_deploy_pin_controls_checkout_before_database_or_containers(release_fixt
 @pytest.mark.parametrize(
     ("state", "exit_code", "steps"),
     [
-        ("running", 0, ["pause", "build", "verify-images", "migrate", "up", "restore", "post-release", "worker-ping", "auth-smoke"]),
-        ("initially-stopped", 0, ["build", "verify-images", "migrate", "up", "post-release", "worker-ping", "auth-smoke"]),
-        ("login-redirect", 1, ["pause", "build", "verify-images", "migrate", "up", "restore", "post-release"]),
-        ("login-down", 1, ["pause", "build", "verify-images", "migrate", "up", "restore", "post-release"]),
-        ("worker-down", 1, ["pause", "build", "verify-images", "migrate", "up", "restore", "post-release", "worker-ping"]),
+        ("running", 0, ["pause", "build", "verify-images", "migrate", "up", "verify-running", "restore", "post-release", "worker-ping", "auth-smoke"]),
+        ("initially-stopped", 0, ["build", "verify-images", "migrate", "up", "verify-running", "post-release", "worker-ping", "auth-smoke"]),
+        ("login-redirect", 1, ["pause", "build", "verify-images", "migrate", "up", "verify-running", "restore", "post-release"]),
+        ("login-down", 1, ["pause", "build", "verify-images", "migrate", "up", "verify-running", "restore", "post-release"]),
+        ("worker-down", 1, ["pause", "build", "verify-images", "migrate", "up", "verify-running", "restore", "post-release", "worker-ping"]),
         ("stop-error", 64, ["pause", "restore"]),
         ("build-error", 65, ["pause", "build", "restore"]),
         ("stopped-build-error", 65, ["build"]),
@@ -294,6 +296,7 @@ def test_deploy_pin_controls_checkout_before_database_or_containers(release_fixt
         ("changed-before-up", 1, ["pause", "build", "verify-images", "migrate", "restore"]),
         ("migration-error", 66, ["pause", "build", "verify-images", "migrate", "restore"]),
         ("restart-error", 67, ["pause", "build", "verify-images", "migrate", "up", "restore"]),
+        ("running-mismatch", 1, ["pause", "build", "verify-images", "migrate", "up", "verify-running", "restore"]),
         ("restore-error", 65, ["pause", "build", "restore"]),
         ("unknown-state", 1, []),
         ("dirty-before-build", 1, ["pause", "restore"]),

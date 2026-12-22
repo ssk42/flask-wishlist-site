@@ -190,7 +190,8 @@ ssh "$HOST" "cd $COMPOSE_DIR && set -a && source .env && set +a && $assert_image
 
 echo "== recreate Wishlist services and wait for readiness =="
 ssh "$HOST" "cd $COMPOSE_DIR && set -a && source .env && set +a && $assert_images && cd $COMPOSE_DIR && \
-  docker compose up -d --no-build --pull never --no-deps --force-recreate --wait --wait-timeout 120 flask_app celery_worker beat"
+  docker compose up -d --no-build --pull never --no-deps --force-recreate --wait --wait-timeout 120 flask_app celery_worker beat && \
+  $assert_images --assert-running"
 
 # ---- 7. Restore Watchtower if we paused it ----------------------------------
 if [[ "$watchtower_running" == watchtower ]]; then

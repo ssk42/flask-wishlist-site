@@ -69,9 +69,32 @@ if args == ["compose", "config", "--format", "json"]:
         config["services"]["beat"]["image"] = "other:latest"
     if mode == "changed-mapping" and len(prior):
         config["services"]["beat"]["image"] = "other:latest"
+    if mode == "configured-overlay":
+        config["services"]["beat"]["volumes"] = [{"target": "/run/../app/templates"}]
+    if mode == "double-slash-overlay":
+        config["services"]["beat"]["volumes"] = [{"target": "//app/templates"}]
+    if mode == "safe-mount":
+        config["services"]["beat"]["volumes"] = [{"target": "/run/secrets/apns.p8"}]
     if mode == "unexpected-project":
         config["name"] = "other"
     print(json.dumps(config))
+elif args[:5] == ["compose", "ps", "--status", "running", "-q"]:
+    service = args[5]
+    index = services.index(service)
+    container_ids = tuple(chr(ord("a")+n)*64 for n in range(3))
+    if mode == "missing-running" and index == 1:
+        pass
+    elif mode == "multiple-running" and index == 1:
+        print(container_ids[0] + "\n" + container_ids[1])
+    else:
+        print(container_ids[index])
+elif args[:4] == ["inspect", "--type", "container", "--format"]:
+    assert ".Image" in args[4] and ".State.Running" in args[4] and ".Destination" in args[4]
+    index = tuple(chr(ord("a")+n)*64 for n in range(3)).index(args[5])
+    running = "false" if mode == "stopped-running" and index == 1 else "true"
+    image = ids[0] if mode == "wrong-running" and index == 1 else ids[index]
+    print(image + " " + running)
+    print("/app/templates" if mode == "runtime-overlay" and index == 1 else "/run/secrets/apns.p8")
 elif args[:4] == ["image", "inspect", "--format", "{{.Id}}"]:
     index = tags.index(args[4])
     if mode == "missing-image" and index == 1:
@@ -117,11 +140,13 @@ else:
     docker.chmod(0o755)
     manifest = {name: hashlib.sha256(("fixture " + name).encode()).hexdigest() for name in RUNTIME}
 
-    def run(scenario="success", *, pin=None, ids=None):
+    def run(scenario="success", *, pin=None, ids=None, running=False):
         trace.write_text("")
         arguments = [sys.executable, str(SCRIPT), "--expected-main", pin or sha]
         if ids is not None:
             arguments += ["--assert-ids", *ids]
+        if running:
+            arguments.append("--assert-running")
         result = subprocess.run(
             arguments, capture_output=True, text=True, timeout=30,
             env={**os.environ, "HOME": str(home),
@@ -154,7 +179,7 @@ def test_shared_images_checked_once_by_id(candidate):
 
 @pytest.mark.parametrize("scenario", [
     "unexpected-mapping", "unexpected-project", "changed-mapping", "missing-image",
-    "invalid-image", "tag-changed", "hash-mismatch", "pip-failure", "startup-failure",
+    "invalid-image", "tag-changed", "hash-mismatch", "pip-failure", "startup-failure", "configured-overlay", "double-slash-overlay",
 ])
 def test_no_receipt_after_candidate_failure(candidate, scenario):
     run, _, _ = candidate
@@ -164,7 +189,7 @@ def test_no_receipt_after_candidate_failure(candidate, scenario):
     assert not result.stdout
 
 
-@pytest.mark.parametrize("scenario", ["dirty", "different-head", "non-main", "bad-pin", "unexpected-origin"])
+@pytest.mark.parametrize("scenario", ["dirty", "different-head", "non-main", "bad-pin", "unexpected-origin", "replace-ref"])
 def test_reject_unsafe_checkout_before_docker(candidate, scenario):
     run, checkout, git = candidate
     pin = None
@@ -176,6 +201,11 @@ def test_reject_unsafe_checkout_before_docker(candidate, scenario):
         pin = "HEAD"
     elif scenario == "non-main":
         git("checkout", "-qb", "another")
+    elif scenario == "replace-ref":
+        # A replacement reference can alter Git object traversal even when
+        # HEAD prints the same checked revision.
+        head = git("rev-parse", "HEAD")
+        git("update-ref", "refs/replace/" + head, head)
     else:
         git("remote", "set-url", "origin", "https://github.com/fixture/other.git")
     result, commands = run(pin=pin)
@@ -229,3 +259,23 @@ def test_real_hash_probe_rejects_unexpected_runtime_content(tmp_path, fault):
         input=json.dumps(expected), capture_output=True, text=True, timeout=10,
     )
     assert (result.returncode == 0) == (fault is None), result.stderr
+
+
+@pytest.mark.parametrize("scenario", ["wrong-running", "missing-running",
+    "multiple-running", "stopped-running", "runtime-overlay"])
+def test_running_container_verification_refuses_wrong_image_or_mount(candidate, scenario):
+    run, _, _ = candidate
+    result, commands = run(scenario, ids=IDS, running=True)
+    assert result.returncode == 1
+    assert not result.stdout
+    assert not any(command[0] == "run" for command in commands)
+
+
+def test_running_verification_checks_all_services_and_safe_mounts(candidate):
+    run, _, _ = candidate
+    result, commands = run("safe-mount", ids=IDS, running=True)
+    assert result.returncode == 0, result.stderr
+    assert sum(command[:2] == ["inspect", "--type"] for command in commands) == 3
+    assert not any(command[0] == "run" for command in commands)
+    result, commands = run(running=True)
+    assert result.returncode == 2 and not commands
