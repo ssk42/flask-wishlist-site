@@ -124,7 +124,7 @@ def test_reads_committed_blob_not_dirty_worktree(tmp_path):
         committed_bytes(tmp_path, commit, "static/nonexistent.js")
 
 
-@pytest.mark.parametrize("fault", [None, "encoded", "too-large"])
+@pytest.mark.parametrize("fault", [None, "encoded", "too-large", "challenge"])
 def test_actual_http_fetch_uses_only_canonical_anonymous_requests(monkeypatch, fault):
     calls = []
 
@@ -139,9 +139,12 @@ def test_actual_http_fetch_uses_only_canonical_anonymous_requests(monkeypatch, f
             ]
             if fault == "encoded":
                 headers.append(("Content-Encoding", "gzip"))
+            elif fault == "challenge":
+                headers.append(("CF-Mitigated", "challenge"))
             return headers
 
         def read(self, limit):
+            assert fault != "challenge", "do not read or attempt a challenge body"
             assert limit == MODULE["MAX_BODY"] + 1
             return b"x" * limit if fault == "too-large" else b""
 

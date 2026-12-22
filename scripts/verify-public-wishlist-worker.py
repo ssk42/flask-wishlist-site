@@ -51,6 +51,8 @@ def fetch(path, validator=None):
             # Repeated cache directives must all be considered; duplicate
             # single-valued validators or media types are refused below.
             response_headers[name] = ", ".join(filter(None, (response_headers.get(name), value)))
+        if response_headers.get("cf-mitigated", "").strip().lower() == "challenge":
+            raise VerificationError(f"public edge challenged {path}; the stage is not verified")
         body = response.read(MAX_BODY + 1)
         if len(body) > MAX_BODY:
             raise VerificationError("public response exceeds the verification size limit")

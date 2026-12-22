@@ -65,3 +65,10 @@ proceeding. See Cloudflare's official
 [Edge and Browser Cache TTL](https://developers.cloudflare.com/cache/how-to/edge-browser-cache-ttl/),
 and [single-file purge](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/)
 documentation.
+
+If the edge challenges an automated request, the verifier stops without
+reading the challenge body. That is an inconclusive public-stage check, not
+proof of an application outage (the independent origin smoke may still be
+healthy). Keep the rollout pending until the public shell can be verified
+through normal authorized browsing. Do not weaken security or try to evade
+the challenge.
