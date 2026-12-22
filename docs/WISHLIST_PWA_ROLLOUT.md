@@ -42,3 +42,26 @@ A nonzero exit means the observed public route did not establish a safe
 stage: resolve the mismatch before activating or declaring rollback complete.
 This check does not replace the browser retirement regression or the ordinary
 release gates.
+
+If the origin sends the correct no-store policy but the public check still
+reports a cache lifetime or a cache hit, inspect the matching Cloudflare Cache
+Rules. Under the authorized release process, restrict any corrective rule to
+the exact public hostname and worker path:
+
+```text
+(http.host eq "gifts.stevereitz.dev" and
+ http.request.uri.path eq "/wishlist-offline-worker.js")
+```
+
+Set cache eligibility to bypass and retain the origin's browser cache headers.
+Review rule order, since later matching cache rules can override earlier ones.
+If an old cached object remains, purge only the canonical worker URL, not the
+entire zone. Do not disable CDN security or change the cache policy for other
+assets. A configuration change or purge receipt alone is not proof: run the
+canonical public verifier again and require the expected stage before
+proceeding. See Cloudflare's official
+[Cache Rules settings](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/),
+[rule priority](https://developers.cloudflare.com/cache/how-to/cache-rules/order/),
+[Edge and Browser Cache TTL](https://developers.cloudflare.com/cache/how-to/edge-browser-cache-ttl/),
+and [single-file purge](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/)
+documentation.
