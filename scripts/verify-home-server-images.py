@@ -32,8 +32,9 @@ from pathlib import Path
 import stat
 import sys
 
-root = Path("/app")
-for name, expected in json.load(sys.stdin).items():
+root = Path(sys.argv[1]).resolve()
+manifest = json.load(sys.stdin)
+for name, expected in manifest.items():
     path = root / name
     if (
         not path.resolve().is_relative_to(root)
@@ -41,6 +42,14 @@ for name, expected in json.load(sys.stdin).items():
         or hashlib.sha256(path.read_bytes()).hexdigest() != expected
     ):
         sys.exit(1)
+# Refuse ignored runtime files that were not in the release commit (including
+# symlinked directory trees); an extra module/template can override behavior.
+for directory in sys.argv[2:]:
+    for path in (root / directory).rglob("*"):
+        if path.is_symlink() or (
+            not path.is_dir() and path.relative_to(root).as_posix() not in manifest
+        ):
+            sys.exit(1)
 # Refuse an image that could load real local credentials during the probe.
 if any((root / name).exists() or (root / name).is_symlink()
        for name in (".env", ".env.local", ".env.production")):
@@ -190,7 +199,7 @@ def run_candidate_checks(compose_dir, ids, manifest):
             "--no-healthcheck", "--workdir", "/app", "--entrypoint", "python")
     for image_id in dict.fromkeys(ids):
         capture(
-            *base, "-i", image_id, "-c", HASH_PROBE,
+            *base, "-i", image_id, "-c", HASH_PROBE, "/app", *RUNTIME_DIRS,
             cwd=compose_dir, input_bytes=manifest, label="candidate runtime hashes differ",
         )
         capture(

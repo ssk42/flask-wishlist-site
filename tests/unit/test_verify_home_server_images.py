@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 
@@ -88,6 +89,7 @@ elif args[:4] == ["image", "inspect", "--format", "{{.Id}}"]:
 elif args[:12] == ["run", "--rm", "--network", "none", "--pull", "never",
                   "--no-healthcheck", "--workdir", "/app", "--entrypoint", "python", "-i"]:
     assert args[12] in ids and args[13] == "-c"
+    assert args[15:] == ["/app", "blueprints", "services", "templates", "static", "migrations"]
     manifest = json.load(sys.stdin)
     assert manifest == json.loads(os.environ["EXPECTED_MANIFEST"])
     if mode == "hash-mismatch":
@@ -190,3 +192,40 @@ def test_assert_receipt_rechecks_ids_without_running_containers(candidate):
     assert run("tag-changed", ids=IDS)[0].returncode == 1
     result, commands = run(ids=("wrong", *IDS[1:]))
     assert result.returncode == 2 and not commands
+
+
+@pytest.mark.parametrize("fault", [
+    None, "different-bytes", "missing", "outside-symlink", "extra-module",
+    "directory-symlink", "dot-env",
+])
+def test_real_hash_probe_rejects_unexpected_runtime_content(tmp_path, fault):
+    # Execute the exact in-container Python probe against an isolated local
+    # tree, avoiding any dependence on a Docker daemon in hosted unit tests.
+    root = tmp_path / "app"
+    root.mkdir()
+    (root / "services").mkdir()
+    source = root / "services" / "module.py"
+    data = b"committed source"
+    source.write_bytes(data)
+    expected = {"services/module.py": hashlib.sha256(data).hexdigest()}
+    if fault == "different-bytes":
+        source.write_bytes(b"modified source")
+    elif fault == "missing":
+        source.unlink()
+    elif fault == "outside-symlink":
+        external = tmp_path / "elsewhere.py"
+        external.write_bytes(data)
+        source.unlink()
+        source.symlink_to(external)
+    elif fault == "extra-module":
+        (root / "services" / "ignored.py").write_bytes(b"not committed")
+    elif fault == "directory-symlink":
+        (root / "services" / "extra").symlink_to(tmp_path, target_is_directory=True)
+    elif fault == "dot-env":
+        (root / ".env").write_bytes(b"FIXTURE_SECRET=not-a-real-secret")
+    probe = runpy.run_path(str(SCRIPT))["HASH_PROBE"]
+    result = subprocess.run(
+        [sys.executable, "-c", probe, str(root), "services"],
+        input=json.dumps(expected), capture_output=True, text=True, timeout=10,
+    )
+    assert (result.returncode == 0) == (fault is None), result.stderr
