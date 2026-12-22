@@ -11,6 +11,15 @@ public final class ShareItemViewModel {
     /// @spec IOS-SHARE-004
     public private(set) var needsLogin = false
     public var isLoading = false
+    private var editedPriceText: String?
+
+    /// An empty edit is distinct from a price the user has not touched.
+    public var priceText: String { editedPriceText ?? draft.price.map { String($0) } ?? "" }
+
+    public func editPriceText(_ text: String) {
+        editedPriceText = text
+        draft.price = Double(text)
+    }
 
     private let client: APIClient
     @ObservationIgnored private var activePrefill: UUID?
@@ -39,7 +48,7 @@ public final class ShareItemViewModel {
             if draft.description == nil, let description = fetched.description, !description.isEmpty {
                 draft.description = description
             }
-            if draft.price == nil { draft.price = fetched.price }
+            if draft.price == nil, editedPriceText == nil { draft.price = fetched.price }
             if draft.imageURL == nil { draft.imageURL = fetched.imageURL }
         } catch APIError.unauthorized {
             guard activePrefill == requestID, draft.link == urlString, !Task.isCancelled else { return }
@@ -57,14 +66,20 @@ public final class ShareItemViewModel {
 
     @discardableResult
     public func submit() async -> Bool {
+        await submit(draft: draft)
+    }
+
+    /// Save the snapshot from the user's tap, not late-arriving metadata.
+    @discardableResult
+    public func submit(draft submittedDraft: ItemDraft) async -> Bool {
         // @spec IOS-SHARE-003, IOS-SHARE-005
-        guard canSubmit else {
+        guard !(submittedDraft.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             error = "Add a short description."
             return false
         }
         error = nil
         do {
-            _ = try await client.createItem(draft)
+            _ = try await client.createItem(submittedDraft)
             return true
         } catch APIError.unauthorized {
             needsLogin = true
