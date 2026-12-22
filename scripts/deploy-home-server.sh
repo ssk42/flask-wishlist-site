@@ -3,7 +3,7 @@
 #
 # Automates the runbook (docs/DEPLOY_HOME_SERVER.md) + skill stop-points:
 #   exact git fast-forward  →  backup  →  revision assert  →  rebuild all images
-#   →  restart  →  smoke verify
+#   →  verify candidate images  →  migrate / restart  →  smoke verify
 # Runs FROM YOUR TERMINAL (this Mac can reach the LAN; CI runners cannot).
 # Usage: ./scripts/deploy-home-server.sh --expected-main <checked-commit> [--skip-backup]
 set -euo pipefail
@@ -171,17 +171,26 @@ ssh "$HOST" "set -e; cd $APP_DIR
   cd $COMPOSE_DIR
   docker compose build flask_app celery_worker beat"
 
-# ---- 6. Migrate on the FRESH image, then restart ---------------------------
-# The new migration files exist only in the rebuilt image; run upgrade against
-# it via `compose run --rm` BEFORE starting containers so the schema is ready
-# when the web app comes up. Fails loudly on revision drift.
-echo "== flask db upgrade (fresh image; fails loudly on drift) =="
-ssh "$HOST" "cd $COMPOSE_DIR && set -a && source .env && set +a && \
-  docker compose run --rm -T flask_app flask db upgrade"
+# ---- 6. Verify the newly built images BEFORE migration or recreation --------
+echo "== verify candidate images without live services, credentials or data =="
+verify_command="cd $APP_DIR && python3 scripts/verify-home-server-images.py --expected-main '$EXPECTED_MAIN'"
+if ! image_receipt=$(ssh "$HOST" "$verify_command" </dev/null) ||
+   [[ ! "$image_receipt" =~ ^Verified\ candidate\ images:\ (sha256:[0-9a-f]{64})\ (sha256:[0-9a-f]{64})\ (sha256:[0-9a-f]{64})$ ]]; then
+  echo '!! candidate image verification did not confirm all three images; release stopped before migration' >&2
+  exit 1
+fi
+echo "$image_receipt"
+assert_images="$verify_command --assert-ids '${BASH_REMATCH[1]}' '${BASH_REMATCH[2]}' '${BASH_REMATCH[3]}'"
+
+# The new migration files exist only in the rebuilt image. Recheck the image
+# receipt against the resolved Compose tags immediately before each use.
+echo "== flask db upgrade (fresh verified image; fails loudly on drift) =="
+ssh "$HOST" "cd $COMPOSE_DIR && set -a && source .env && set +a && $assert_images && cd $COMPOSE_DIR && \
+  docker compose run --rm -T --pull never flask_app flask db upgrade"
 
 echo "== recreate Wishlist services and wait for readiness =="
-ssh "$HOST" "cd $COMPOSE_DIR && set -a && source .env && set +a && \
-  docker compose up -d --no-deps --force-recreate --wait --wait-timeout 120 flask_app celery_worker beat"
+ssh "$HOST" "cd $COMPOSE_DIR && set -a && source .env && set +a && $assert_images && cd $COMPOSE_DIR && \
+  docker compose up -d --no-build --pull never --no-deps --force-recreate --wait --wait-timeout 120 flask_app celery_worker beat"
 
 # ---- 7. Restore Watchtower if we paused it ----------------------------------
 if [[ "$watchtower_running" == watchtower ]]; then

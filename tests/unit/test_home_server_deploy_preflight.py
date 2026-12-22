@@ -99,14 +99,28 @@ case "$1" in
   *'docker compose build flask_app celery_worker beat'*)
     HOME="$FAKE_REMOTE_HOME" bash -c "$1"
     ;;
-  *'docker compose run --rm -T flask_app flask db upgrade'*)
+  *'docker compose run --rm -T --pull never flask_app flask db upgrade'*)
+    [[ "$1" == *"scripts/verify-home-server-images.py"* && "$1" == *"--assert-ids 'sha256:$(printf '%064d' 1)' 'sha256:$(printf '%064d' 2)' 'sha256:$(printf '%064d' 3)'"* ]] || exit 73
+    if [[ "$RELEASE_SCENARIO" == changed-before-migrate ]]; then exit 1; fi
     echo 'migrate' >> "$RELEASE_TRACE"
     if [[ "$RELEASE_SCENARIO" == migration-error ]]; then exit 66; fi
     ;;
-  *'docker compose up -d --no-deps --force-recreate'*)
+  *'docker compose up -d --no-build --pull never --no-deps --force-recreate'*)
+    [[ "$1" == *"scripts/verify-home-server-images.py"* && "$1" == *"--assert-ids 'sha256:$(printf '%064d' 1)' 'sha256:$(printf '%064d' 2)' 'sha256:$(printf '%064d' 3)'"* ]] || exit 73
+    if [[ "$RELEASE_SCENARIO" == changed-before-up ]]; then exit 1; fi
     echo 'up' >> "$RELEASE_TRACE"
     [[ "$1" == *'--wait --wait-timeout 120'* ]] || exit 73
     if [[ "$RELEASE_SCENARIO" == restart-error ]]; then exit 67; fi
+    ;;
+  *'scripts/verify-home-server-images.py'*'--expected-main '*)
+    echo 'verify-images' >> "$RELEASE_TRACE"
+    [[ "$1" == *'--expected-main '* ]] || exit 73
+    case "$RELEASE_SCENARIO" in
+      verify-error) exit 75 ;;
+      verify-silent) exit 0 ;;
+      verify-malformed) echo 'Verified candidate images: invalid'; exit 0 ;;
+    esac
+    echo "Verified candidate images: sha256:$(printf '%064d' 1) sha256:$(printf '%064d' 2) sha256:$(printf '%064d' 3)"
     ;;
   *'docker compose start watchtower'*)
     echo 'restore' >> "$RELEASE_TRACE"
@@ -265,16 +279,21 @@ def test_deploy_pin_controls_checkout_before_database_or_containers(release_fixt
 @pytest.mark.parametrize(
     ("state", "exit_code", "steps"),
     [
-        ("running", 0, ["pause", "build", "migrate", "up", "restore", "post-release", "worker-ping", "auth-smoke"]),
-        ("initially-stopped", 0, ["build", "migrate", "up", "post-release", "worker-ping", "auth-smoke"]),
-        ("login-redirect", 1, ["pause", "build", "migrate", "up", "restore", "post-release"]),
-        ("login-down", 1, ["pause", "build", "migrate", "up", "restore", "post-release"]),
-        ("worker-down", 1, ["pause", "build", "migrate", "up", "restore", "post-release", "worker-ping"]),
+        ("running", 0, ["pause", "build", "verify-images", "migrate", "up", "restore", "post-release", "worker-ping", "auth-smoke"]),
+        ("initially-stopped", 0, ["build", "verify-images", "migrate", "up", "post-release", "worker-ping", "auth-smoke"]),
+        ("login-redirect", 1, ["pause", "build", "verify-images", "migrate", "up", "restore", "post-release"]),
+        ("login-down", 1, ["pause", "build", "verify-images", "migrate", "up", "restore", "post-release"]),
+        ("worker-down", 1, ["pause", "build", "verify-images", "migrate", "up", "restore", "post-release", "worker-ping"]),
         ("stop-error", 64, ["pause", "restore"]),
         ("build-error", 65, ["pause", "build", "restore"]),
         ("stopped-build-error", 65, ["build"]),
-        ("migration-error", 66, ["pause", "build", "migrate", "restore"]),
-        ("restart-error", 67, ["pause", "build", "migrate", "up", "restore"]),
+        ("verify-error", 1, ["pause", "build", "verify-images", "restore"]),
+        ("verify-silent", 1, ["pause", "build", "verify-images", "restore"]),
+        ("verify-malformed", 1, ["pause", "build", "verify-images", "restore"]),
+        ("changed-before-migrate", 1, ["pause", "build", "verify-images", "restore"]),
+        ("changed-before-up", 1, ["pause", "build", "verify-images", "migrate", "restore"]),
+        ("migration-error", 66, ["pause", "build", "verify-images", "migrate", "restore"]),
+        ("restart-error", 67, ["pause", "build", "verify-images", "migrate", "up", "restore"]),
         ("restore-error", 65, ["pause", "build", "restore"]),
         ("unknown-state", 1, []),
         ("dirty-before-build", 1, ["pause", "restore"]),
@@ -297,6 +316,9 @@ def test_watchtower_returns_to_its_prior_state_after_release_attempt(release_fix
         assert "worker did not respond" in result.stderr
     if state == "restore-error":
         assert "could not restore Watchtower" in result.stderr
+    if state in ("verify-error", "verify-silent", "verify-malformed"):
+        assert "candidate image verification" in result.stderr
+        assert "migrate" not in steps and "up" not in steps
     if state == "dirty-before-build":
         assert "became dirty before the build" in result.stderr
         assert (checkout / "local-draft.txt").exists()

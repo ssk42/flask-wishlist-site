@@ -1,0 +1,192 @@
+"""Only exact, isolated, successfully probed images may be admitted."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "verify-home-server-images.py"
+IDS = tuple("sha256:" + str(n) * 64 for n in (1, 2, 3))
+RUNTIME = (
+    "app.py", "config.py", "models.py", "extensions.py", "celery_app.py",
+    "requirements.txt", "blueprints/__init__.py", "services/module.py",
+    "templates/login.html", "static/css/main.css", "migrations/env.py",
+)
+
+
+@pytest.fixture
+def candidate(tmp_path):
+    home = tmp_path / "home"
+    checkout = home / "home-server" / "flask-app"
+    checkout.mkdir(parents=True)
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(checkout), *args], text=True).strip()
+
+    git("init", "-qb", "main")
+    git("remote", "add", "origin", "https://github.com/ssk42/flask-wishlist-site.git")
+    for name in RUNTIME:
+        path = checkout / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(("fixture " + name).encode())
+    (checkout / "README.md").write_text("not runtime")
+    git("add", ".")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+        "commit", "-qm", "runtime")
+    sha = git("rev-parse", "HEAD")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    trace = tmp_path / "trace"
+    trace.touch()
+    docker = bin_dir / "docker"
+    docker.write_text("#!" + sys.executable + "\n" + r"""
+import json
+import os
+from pathlib import Path
+import sys
+
+args = sys.argv[1:]
+mode = os.environ["SCENARIO"]
+log = Path(os.environ["DOCKER_TRACE"])
+prior = [json.loads(line) for line in log.read_text().splitlines()]
+with log.open("a") as output:
+    output.write(json.dumps(args) + "\n")
+services = ("flask_app", "celery_worker", "beat")
+tags = tuple("home-server-" + service for service in services)
+ids = tuple("sha256:" + str(n) * 64 for n in (1, 2, 3))
+if args == ["compose", "config", "--format", "json"]:
+    config = {
+        "name": "home-server",
+        "services": {service: {"environment": {"PASSWORD": "PRIVATE_COMPOSE_FIELD"}}
+                     for service in services},
+    }
+    if mode == "unexpected-mapping":
+        config["services"]["beat"]["image"] = "other:latest"
+    if mode == "changed-mapping" and len(prior):
+        config["services"]["beat"]["image"] = "other:latest"
+    if mode == "unexpected-project":
+        config["name"] = "other"
+    print(json.dumps(config))
+elif args[:4] == ["image", "inspect", "--format", "{{.Id}}"]:
+    index = tags.index(args[4])
+    if mode == "missing-image" and index == 1:
+        sys.exit(1)
+    if mode == "invalid-image" and index == 1:
+        print("not-an-id")
+    elif mode == "tag-changed" and index == 1 and sum(
+        c[:2] == ["image", "inspect"] and c[-1] == args[-1] for c in prior
+    ):
+        print("sha256:" + "9" * 64)
+    elif mode == "shared-images":
+        print(ids[0])
+    else:
+        print(ids[index])
+elif args[:12] == ["run", "--rm", "--network", "none", "--pull", "never",
+                  "--no-healthcheck", "--workdir", "/app", "--entrypoint", "python", "-i"]:
+    assert args[12] in ids and args[13] == "-c"
+    manifest = json.load(sys.stdin)
+    assert manifest == json.loads(os.environ["EXPECTED_MANIFEST"])
+    if mode == "hash-mismatch":
+        print("PRIVATE_COMPOSE_FIELD", file=sys.stderr)
+        sys.exit(1)
+elif args[:11] == ["run", "--rm", "--network", "none", "--pull", "never",
+                   "--no-healthcheck", "--workdir", "/app", "--entrypoint", "python"]:
+    assert "-v" not in args and "--mount" not in args and "--env-file" not in args
+    if args[-3:] == ["-m", "pip", "check"]:
+        assert args[-4] in ids
+        if mode == "pip-failure":
+            sys.exit(1)
+    else:
+        assert args[-3] in ids and args[-2] == "-c"
+        assert "SENTRY_DSN=http://synthetic@127.0.0.1:9/1" in args
+        assert "DATABASE_URL=sqlite:////tmp/wishlist-release-probe.sqlite" in args
+        assert "RATELIMIT_STORAGE_URI=memory://" in args
+        assert "FLASK_ENV=production" in args
+        assert "PRIVATE_COMPOSE_FIELD" not in " ".join(args)
+        if mode == "startup-failure":
+            sys.exit(1)
+else:
+    raise RuntimeError("unexpected Docker command")
+""")
+    docker.chmod(0o755)
+    manifest = {name: hashlib.sha256(("fixture " + name).encode()).hexdigest() for name in RUNTIME}
+
+    def run(scenario="success", *, pin=None, ids=None):
+        trace.write_text("")
+        arguments = [sys.executable, str(SCRIPT), "--expected-main", pin or sha]
+        if ids is not None:
+            arguments += ["--assert-ids", *ids]
+        result = subprocess.run(
+            arguments, capture_output=True, text=True, timeout=30,
+            env={**os.environ, "HOME": str(home),
+                 "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
+                 "DOCKER_TRACE": str(trace), "SCENARIO": scenario,
+                 "EXPECTED_MANIFEST": json.dumps(manifest)},
+        )
+        commands = [json.loads(line) for line in trace.read_text().splitlines()]
+        assert "PRIVATE_COMPOSE_FIELD" not in (result.stdout + result.stderr)
+        return result, commands
+
+    return run, checkout, git
+
+
+def test_all_three_immutable_images_checked_before_receipt(candidate):
+    run, _, _ = candidate
+    result, commands = run()
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "Verified candidate images: " + " ".join(IDS)
+    assert sum(command[0] == "run" for command in commands) == 9
+    assert sum(command[:2] == ["image", "inspect"] for command in commands) == 6
+
+
+def test_shared_images_checked_once_by_id(candidate):
+    run, _, _ = candidate
+    result, commands = run("shared-images")
+    assert result.returncode == 0, result.stderr
+    assert sum(command[0] == "run" for command in commands) == 3
+
+
+@pytest.mark.parametrize("scenario", [
+    "unexpected-mapping", "unexpected-project", "changed-mapping", "missing-image",
+    "invalid-image", "tag-changed", "hash-mismatch", "pip-failure", "startup-failure",
+])
+def test_no_receipt_after_candidate_failure(candidate, scenario):
+    run, _, _ = candidate
+    result, _ = run(scenario)
+    assert result.returncode == 1
+    assert "candidate image verification failed" in result.stderr
+    assert not result.stdout
+
+
+@pytest.mark.parametrize("scenario", ["dirty", "different-head", "non-main", "bad-pin", "unexpected-origin"])
+def test_reject_unsafe_checkout_before_docker(candidate, scenario):
+    run, checkout, git = candidate
+    pin = None
+    if scenario == "dirty":
+        (checkout / "app.py").write_text("unsaved release")
+    elif scenario == "different-head":
+        pin = "a" * 40
+    elif scenario == "bad-pin":
+        pin = "HEAD"
+    elif scenario == "non-main":
+        git("checkout", "-qb", "another")
+    else:
+        git("remote", "set-url", "origin", "https://github.com/fixture/other.git")
+    result, commands = run(pin=pin)
+    assert result.returncode != 0 and not result.stdout
+    assert not commands
+
+
+def test_assert_receipt_rechecks_ids_without_running_containers(candidate):
+    run, _, _ = candidate
+    result, commands = run(ids=IDS)
+    assert result.returncode == 0, result.stderr
+    assert not any(command[0] == "run" for command in commands)
+    assert run(ids=IDS[::-1])[0].returncode == 1
+    assert run("tag-changed", ids=IDS)[0].returncode == 1
+    result, commands = run(ids=("wrong", *IDS[1:]))
+    assert result.returncode == 2 and not commands
