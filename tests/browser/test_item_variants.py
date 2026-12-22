@@ -112,20 +112,19 @@ def test_variant_quantity_validation_error(page, live_server):
     
     page.fill('input[name="description"]', 'Invalid Quantity Item')
     
-    # Use JavaScript to set quantity value bypassing HTML5 max validation
-    page.evaluate("document.querySelector('input[name=\"quantity\"]').value = '100'")
-    
-    # Remove the max attribute to allow form submission
-    page.evaluate("document.querySelector('input[name=\"quantity\"]').removeAttribute('max')")
-    
-    page.click('button[type="submit"]')
-    
-    # Should stay on submit page with validation error
-    page.wait_for_load_state('networkidle')
-    
-    # Look for the validation error message anywhere on page
-    page_content = page.content()
-    assert 'Quantity must be between 1 and 99' in page_content
+    # Exercise server validation independent of each browser's form constraints.
+    page.locator("form").filter(has=page.locator('input[name="quantity"]')).evaluate("""form => {
+        form.noValidate = true;
+        form.elements.quantity.value = '100';
+    }""")
+    with page.expect_response(
+        lambda response: response.request.method == "POST" and response.url == live_server + "/submit_item",
+    ) as submitted:
+        page.click('button[type="submit"]')
+    assert submitted.value.status == 200
+    expect(page).to_have_url(live_server + "/submit_item")
+    expect(page.get_by_role("alert")).to_contain_text("Quantity must be between 1 and 99")
+
 
 
 def test_item_card_displays_variants(page, live_server):

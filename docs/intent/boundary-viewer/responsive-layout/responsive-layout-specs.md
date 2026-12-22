@@ -12,3 +12,5 @@
 - [x] **VW-RSP-008**: When the current page has a link in the desktop sidebar or mobile tabs, the corresponding link shall be highlighted and expose `aria-current=page`. No link is marked when the current page is not in that navigation. The current label shall remain readable in both themes, and the marker shall not rely on text color alone.
 
 - [x] **VW-RSP-009**: On desktop keyboard focus, the sidebar shall reveal its labels. Escape shall collapse the sidebar without changing focus, and leaving and returning with the keyboard shall reveal it again.
+
+- [x] **VW-RSP-010**: When the icon font is unavailable, gift shortcut controls on All Gifts and the dashboard retain their visible icons and accessible action names. The floating Add shortcut exposes its action name rather than its visual plus sign.

@@ -6,19 +6,19 @@ from collections import OrderedDict, defaultdict
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
-import pandas as pd
 from flask import (
     Blueprint, render_template, request, redirect, url_for,
-    flash, abort, send_file, current_app, session
+    flash, abort, current_app, session
 )
 from flask_login import login_required, current_user
-from sqlalchemy import case
+from sqlalchemy import case, or_
 from sqlalchemy.orm import joinedload, selectinload
 from services.navigation_counts import seed_claim_summary
 
 from models import db, User, Item, Event, Comment, Contribution
 from config import PRIORITY_CHOICES, STATUS_CHOICES
 from services.utils import get_items_url_with_filters
+from services.wishlist_exports import excel_download
 from services.form_validators import FormValidator, validate_item_fields
 from services.session_filter_manager import SessionFilterManager
 from services import item_service
@@ -106,6 +106,10 @@ def _item_action_error(message, category):
             'X-Wishlist-Quick-View-Result': 'rejected',
         }
     flash(message, category)
+    if request.headers.get('HX-Request'):
+        # @spec GIV-CLM-029: update the existing alert, not the focused card.
+        # Following a redirect here would inject a full page into the card.
+        return render_template('partials/_flash_messages.html'), 200, {'HX-Reswap': 'none'}
     return redirect(get_items_url_with_filters())
 
 
@@ -367,9 +371,13 @@ def edit_item(item_id):
     """Edit an existing item."""
     item = _get_item_or_404(item_id)
 
-    # Get upcoming events for the dropdown (only for item owner)
-    today = datetime.date.today()
-    upcoming_events = Event.query.filter(Event.date >= today).order_by(Event.date.asc()).all()
+    # @spec OWN-ITEM-024: keep the already linked event in the owner's picker.
+    editable_events = []
+    if item.user_id == current_user.id:
+        event_filter = Event.date >= datetime.date.today()
+        if item.event_id is not None:
+            event_filter = or_(event_filter, Event.id == item.event_id)
+        editable_events = Event.query.filter(event_filter).order_by(Event.date.asc()).all()
 
     if request.method == 'POST':
         form_data = request.form.to_dict()
@@ -401,7 +409,7 @@ def edit_item(item_id):
                     flash('Failed to update status. Please try again.', 'danger')
                     return render_template('edit_item.html', item=item, current_user=current_user,
                                            status_choices=STATUS_CHOICES, priority_choices=PRIORITY_CHOICES,
-                                           events=upcoming_events, form_data=form_data)
+                                           events=editable_events, form_data=form_data)
         else:
             # Owner can edit all fields
             validator = FormValidator(form_data)
@@ -411,7 +419,8 @@ def edit_item(item_id):
             image_url = validator.optional('image_url')
             quantity = validator.parse_int('quantity', 'Quantity must be a valid number.',
                                            min_value=1, max_value=99, range_error='Quantity must be between 1 and 99.')
-            event_id = validator.parse_int('event_id')
+            # An explicit blank unlinks the event; a missing field leaves it alone.
+            event_id = validator.parse_int('event_id') if 'event_id' in form_data else item.event_id
             priority = validator.choice('priority', PRIORITY_CHOICES, error_message='Please choose a valid priority.')
             validate_item_fields(validator, description, link, image_url, price, event_id)
 
@@ -420,7 +429,7 @@ def edit_item(item_id):
                     flash(error, 'danger')
                 return render_template('edit_item.html', item=item, current_user=current_user,
                                        status_choices=STATUS_CHOICES, priority_choices=PRIORITY_CHOICES,
-                                       events=upcoming_events, form_data=form_data)
+                                       events=editable_events, form_data=form_data)
 
             item.description = description
             item.link = link
@@ -445,11 +454,11 @@ def edit_item(item_id):
                 flash('Failed to update item. Please try again.', 'danger')
                 return render_template('edit_item.html', item=item, current_user=current_user,
                                        status_choices=STATUS_CHOICES, priority_choices=PRIORITY_CHOICES,
-                                       events=upcoming_events, form_data=form_data)
+                                       events=editable_events, form_data=form_data)
 
     return render_template('edit_item.html', item=item, current_user=current_user,
                            status_choices=STATUS_CHOICES, priority_choices=PRIORITY_CHOICES,
-                           events=upcoming_events,
+                           events=editable_events,
                            form_data=_item_form_data(item, _new_submission_token()))
 
 
@@ -738,12 +747,7 @@ def export_my_status_updates():
         'Price': [item.price for item in items],
         'Updated By': [item.last_updated_by.name for item in items]
     }
-    df = pd.DataFrame(data)
-
-    filename = f'status_updates_by_{current_user.name}.xlsx'
-    df.to_excel(filename, index=False)
-
-    return send_file(filename, as_attachment=True)
+    return excel_download(data, f'status_updates_by_{current_user.name}.xlsx')
 
 
 @bp.route('/items/<int:item_id>/split', methods=['POST'])
