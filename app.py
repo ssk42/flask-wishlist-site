@@ -1,6 +1,7 @@
 """Flask application factory and configuration."""
 
 import os
+import hashlib
 import logging
 import click
 from flask import Flask, render_template, request, jsonify
@@ -21,6 +22,23 @@ from config import get_config
 from models import db, User, Event, Item, Notification
 
 
+
+def _worker_cache_headers(headers, path, url):
+    """Keep the same root worker URL safe to activate and retire."""
+    if url != "/wishlist-offline-worker.js":
+        return
+    # WhiteNoise's normal static max-age is appropriate for other assets but
+    # can be extended by the CDN. The worker must see the current bytes when
+    # an already-installed registration updates, including on rollback.
+    headers["Cache-Control"] = "no-store, max-age=0"
+    headers["CDN-Cache-Control"] = "no-store"
+    # WhiteNoise normally derives the ETag from file mtime and size. Use the
+    # actual script content so equal-size builds can never reuse that tag.
+    with open(path, "rb") as worker:
+        fingerprint = hashlib.file_digest(worker, "sha256").hexdigest()
+    headers["ETag"] = f'W/"sha256-{fingerprint}"'
+
+
 def create_app(config_name=None):
     """Application factory for creating Flask app instances."""
     # Initialize Sentry before app creation. Captured only in production, or
@@ -39,7 +57,26 @@ def create_app(config_name=None):
                 SqlalchemyIntegration(),
             ],
             traces_sample_rate=1.0,
-            profiles_sample_rate=1.0,
+            # SDK 3 removed transaction profiling. Keep profiling tied to
+            # active traces and preserve the configured sampling rates.
+            profile_session_sample_rate=1.0,
+            profile_lifecycle="trace",
+            # SDK 3's collection defaults are more permissive. This family
+            # application needs diagnostics, not request, gift, or auth data.
+            data_collection={
+                "user_info": False,
+                "cookies": {"mode": "off"},
+                "http_headers": {"request": {"mode": "off"}},
+                "http_bodies": [],
+                "url_query_params": {"mode": "off"},
+                "database_query_data": False,
+                "queues": False,
+                "stack_frame_variables": False,
+                "gen_ai": {"inputs": False, "outputs": False},
+                "mcp": {"inputs": False, "outputs": False},
+                "graphql": {"document": False, "variables": False},
+            },
+            max_request_body_size="never",
             environment=_app_env
         )
 
@@ -96,7 +133,9 @@ def create_app(config_name=None):
     cache.init_app(app)
 
     # Serve the app’s bundled assets regardless of the process working directory.
-    app.wsgi_app = WhiteNoise(app.wsgi_app, root=app.static_folder)
+    app.wsgi_app = WhiteNoise(
+        app.wsgi_app, root=app.static_folder, add_headers_function=_worker_cache_headers
+    )
 
     # Initialize login manager
     login_manager = LoginManager()
