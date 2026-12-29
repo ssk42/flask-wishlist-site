@@ -45,6 +45,8 @@ def test_deploy_api_smoke_is_private_and_cleans_up(
 set -eu
 if [[ "$2" == "bash -s" ]]; then
   HOME="$FAKE_REMOTE_HOME" bash -s
+elif [[ "$2" == *"scripts/verify-home-server-images.py"* ]]; then
+  echo "Verified candidate images: sha256:$(printf '%064d' 1) sha256:$(printf '%064d' 2) sha256:$(printf '%064d' 3)"
 elif [[ "$2" == *"login:%{http_code}"* ]]; then
   echo login:200
 elif [[ "$2" == bash && "${3:-}" == -s && "${4:-}" == -- ]]; then
@@ -148,6 +150,8 @@ def test_smoke_real_api_revokes_temporary_session(tmp_path, live_server, browser
 set -eu
 if [[ "$2" == 'bash -s' ]]; then
   HOME="$FIXTURE_HOME" bash -s
+elif [[ "$2" == *"scripts/verify-home-server-images.py"* ]]; then
+  echo "Verified candidate images: sha256:$(printf '%064d' 1) sha256:$(printf '%064d' 2) sha256:$(printf '%064d' 3)"
 elif [[ "$2" == *"login:%{http_code}"* ]]; then
   echo login:200
 else

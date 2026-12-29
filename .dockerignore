@@ -30,9 +30,25 @@ test-results/
 playwright-report/
 
 # Database
+instance/
 *.db
 *.sqlite
 *.sqlite3
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+*.db-*
+*.sqlite-*
+*.sqlite3-*
+**/*.db-*
+**/*.sqlite-*
+**/*.sqlite3-*
+*.db.*
+*.sqlite.*
+*.sqlite3.*
+**/*.db.*
+**/*.sqlite.*
+**/*.sqlite3.*
 wishlist.db
 
 # IDE
@@ -48,12 +64,18 @@ Thumbs.db
 
 # Logs
 *.log
+**/*.log
+*.log.*
+**/*.log.*
 logs/
+**/logs/
 
 # Environment
 .env
-.env.local
-.env.production
+.env.*
+**/.env
+**/.env.*
+!.env.example
 
 # Temporary
 *.tmp
