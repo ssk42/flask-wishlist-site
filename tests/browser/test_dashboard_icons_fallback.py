@@ -16,7 +16,7 @@ def test_dashboard_shortcuts_work_without_the_icons_stylesheet(page, live_server
         db.session.commit()
         item_id = item.id
 
-    page.route("**/bootstrap-icons@*/**", lambda route: route.abort())
+    page.route("**/static/vendor/bootstrap-icons/**", lambda route: route.abort())
     page.context.route("https://example.invalid/resilient-gift",
                        lambda route: route.fulfill(body="<title>Gift fixture</title>", content_type="text/html"))
     page.goto(f"{live_server}/login?next=/")

@@ -1,0 +1,96 @@
+{
+  "files": {
+    "bootstrap-icons/1.11.3/LICENSE": {
+      "integrity": "sha384-LfT9QJSWg5rdFgGpoZQZYmAgmK8qoIufiu7WaZdEtHliNaP0yBEkDhBsr0PFCk4S",
+      "package": "bootstrap-icons",
+      "sha256": "0fb3e11bd57e896c5a512afd64864d28a37de45d19835016c87ca1ad19ead969",
+      "source": "bootstrap-icons@1.11.3/LICENSE",
+      "version": "1.11.3"
+    },
+    "bootstrap-icons/1.11.3/font/bootstrap-icons.min.css": {
+      "integrity": "sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+",
+      "package": "bootstrap-icons",
+      "sha256": "f643d6fe7e679f9de3e16311600c5ef5cd6b098f7a3a8828fcc29255d2b33e62",
+      "source": "bootstrap-icons@1.11.3/font/bootstrap-icons.min.css",
+      "version": "1.11.3"
+    },
+    "bootstrap-icons/1.11.3/font/fonts/bootstrap-icons.woff": {
+      "integrity": "sha384-jiOBsoZ7OEMAq7BXRR05+D5H/5Lna7TAlXVGHhkfH68p5P1eKJTeI4KCIOfBzG/O",
+      "package": "bootstrap-icons",
+      "sha256": "bb1de989b83970f6f4e54de1cd974c5cba55b73582da5e1b225a6d0edf029483",
+      "source": "bootstrap-icons@1.11.3/font/fonts/bootstrap-icons.woff",
+      "version": "1.11.3"
+    },
+    "bootstrap-icons/1.11.3/font/fonts/bootstrap-icons.woff2": {
+      "integrity": "sha384-QV+/zNG6sFIQ/qAWRxaR4sjpF37wr046d3pTS5QlogmJfbmyeiWip4YIIGmdK4pa",
+      "package": "bootstrap-icons",
+      "sha256": "476adf42b40325098fcfa8b36ab3e769186bb4f6ce6a249753e2e1a9c22bf99e",
+      "source": "bootstrap-icons@1.11.3/font/fonts/bootstrap-icons.woff2",
+      "version": "1.11.3"
+    },
+    "bootstrap/5.3.2/LICENSE": {
+      "integrity": "sha384-xoxUaxU+XbrBHz2xpUkN6rdRD+R8svNDSV1TmUmEIL6Nl5yoyonXK8DG8OL8NtUt",
+      "package": "bootstrap",
+      "sha256": "3d0b0c88216e4752b9afd3d24e36faaf27873b5a45a61458bb3c83e794c26832",
+      "source": "bootstrap@5.3.2/LICENSE",
+      "version": "5.3.2"
+    },
+    "bootstrap/5.3.2/LICENSE.popper": {
+      "integrity": "sha384-RRbMTt7ysPZNz3DqLd2FeQKDYlDRic+XMyjnqyEHZ3Hx45ZNiCWPTNPlsbBD0z8Z",
+      "package": "@popperjs/core",
+      "sha256": "bf67e2c9b7974543bb18ced3a0b37f53729aaff953b442dd89a3adaf90fd93e8",
+      "source": "@popperjs/core@2.11.8/LICENSE.md",
+      "version": "2.11.8"
+    },
+    "bootstrap/5.3.2/css/bootstrap.min.css": {
+      "integrity": "sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN",
+      "package": "bootstrap",
+      "sha256": "3017df4a76db5f01c2b99b603d88b03106df13bcfe18e67b7c13c2341d3a67df",
+      "source": "bootstrap@5.3.2/dist/css/bootstrap.min.css",
+      "version": "5.3.2"
+    },
+    "bootstrap/5.3.2/js/bootstrap.bundle.min.js": {
+      "integrity": "sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL",
+      "package": "bootstrap",
+      "sha256": "82f64f62bb03c1bc1824b0f9c9e05f70dba33e146818e63cdf5c306c8cf3dedd",
+      "source": "bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js",
+      "version": "5.3.2"
+    },
+    "htmx/1.9.10/LICENSE": {
+      "integrity": "sha384-RHR04y6qdn55xp9H/p+JQhenHh6PwlNOquzjcBgw8ebHl/EafBZSImLqd+ZZqw0k",
+      "package": "htmx.org",
+      "sha256": "aaf7cde8da1892839eb8045213df5bbe555ffd6fdf6fdc74ca21f9c5848cea2f",
+      "source": "htmx.org@1.9.10/LICENSE",
+      "version": "1.9.10"
+    },
+    "htmx/1.9.10/htmx.min.js": {
+      "integrity": "sha384-D1Kt99CQMDuVetoL1lrYwg5t+9QdHe7NLX/SoJYkXDFfX37iInKRy5xLSi8nO7UC",
+      "package": "htmx.org",
+      "sha256": "b3bdcf5c741897a53648b1207fff0469a0d61901429ba1f6e88f98ebd84e669e",
+      "source": "htmx.org@1.9.10/dist/htmx.min.js",
+      "version": "1.9.10"
+    }
+  },
+  "packages": {
+    "@popperjs/core": {
+      "license": "MIT",
+      "npm_tarball_sha256": "8e09bdfa912035668e62cea61321bce27cbd011b85672055db25d271bd63af49",
+      "version": "2.11.8"
+    },
+    "bootstrap": {
+      "license": "MIT",
+      "npm_tarball_sha256": "6eeae8894f91f0a557f1bbe0ad8eb104bba7a4d8fb1164e37f3113614ebb6c7f",
+      "version": "5.3.2"
+    },
+    "bootstrap-icons": {
+      "license": "MIT",
+      "npm_tarball_sha256": "c68c68dc483cc06c897873d2452e23d33f21865d205edc51349332313bdfdae5",
+      "version": "1.11.3"
+    },
+    "htmx.org": {
+      "license": "BSD 2-Clause",
+      "npm_tarball_sha256": "7120877f96dcb560b62cdcdea397f6f90e8c6d4dd5295f51a5be9618527c7daa",
+      "version": "1.9.10"
+    }
+  }
+}

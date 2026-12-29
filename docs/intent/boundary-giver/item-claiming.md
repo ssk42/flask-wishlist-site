@@ -47,9 +47,14 @@ Claim and unclaim controls are HTMX actions rendered by the base template on
 every page. For those controls to work, the browser must actually load the
 HTMX library and attach the session's CSRF token to each HTMX request. The
 production Content-Security-Policy permits scripts only from the application's
-own origin and jsDelivr, with no inline script. The base template therefore
-loads HTMX from jsDelivr (the same origin already used for Bootstrap) with a
-pinned subresource-integrity hash, and an external static script reads the
+own origin, with no inline script. The base template loads version-pinned,
+first-party copies of Bootstrap CSS and bundle JS, HTMX, and Bootstrap Icons
+(with its relative font files). It retains subresource-integrity hashes on
+the CSS and JS; the exact upstream assets, license files and hashes travel
+with the application. The site can use the existing optional Google Fonts
+when those are available, but core gift actions do not depend on access to
+a third-party static asset host while the application origin is reachable.
+An external static script reads the
 CSRF token from a `csrf-token` meta element in the page head and registers the
 `htmx:configRequest` listener that sets the `X-CSRFToken` header. No part of
 this wiring relies on inline script or on a script origin the policy does not
@@ -151,7 +156,7 @@ by GIV-CLM-022.
 | **[inferred]** Using `last_updated_by_id` to track the claimer instead of a dedicated `claimed_by_id` field. | Creating a specific `claimed_by_id` foreign key. | Reusing the audit field simplifies the schema, though it couples audit history with business logic (claiming). |
 | **[inferred]** Returning HTMX partials for claim/unclaim when requested via `HX-Request`. | Always redirecting back to the previous page. | HTMX provides a smoother, SPA-like user experience without full page reloads. |
 | **[inferred]** Hiding claims from the item owner ("surprise protection"). | Showing all claims to everyone. | Essential for a wishlist application so the recipient's gift is not ruined. |
-| Loading HTMX from jsDelivr and wiring the CSRF header from an external static script that reads a `csrf-token` meta element. | Adding unpkg to the CSP script-src; keeping the inline configRequest listener with a CSP nonce; self-hosting the HTMX file under `/static`. | The production policy deliberately allows only the app origin and jsDelivr; aligning the template to the policy keeps one trusted CDN (already used for Bootstrap) and avoids widening the policy or adding nonce plumbing. Self-hosting remains a valid future option but changes the asset pipeline for one library. |
+| Deliver the pinned Bootstrap, HTMX and icon assets from versioned paths under `/static/vendor`; wire the CSRF header through a static script. | Depend on one external CDN for all core interaction libraries; add another CDN fallback or inline script; bundle a new JavaScript toolchain. | An otherwise reachable app must still support the user's claim and Quick View actions when a third-party host cannot be reached. Exact upstream bytes and SRI preserve behavior without introducing a build pipeline or a broader script policy. |
 | Geometry-neutral claim swaps: reserve the attribution line in all non-owner states, keep the action area to a single row in every state, and floor the action area's height at the tallest single-row variant. | Leave the claimed state's stacked action block and status-only attribution line in place; or fix the whole card to one constant height. | The stacked block and conditional line change card height on every claim/unclaim swap and reflow the grid the user is looking at. A fixed whole-card height fights the grid's row equalization (`h-100`) and wastes vertical space on short cards. Reserving the two state-dependent slots keeps every state's footprint identical with no visual redesign. |
 | Equal-slot non-wrapping action group: the state's controls share the row as equal flex slots and their labels truncate instead of wrapping. | Natural-width pills in a single row. | Natural widths leave the row's height at the mercy of label length: in a narrow column the wider claimed-state labels wrap to a second line inside the pill, growing the action area — and the card — on the swap. Equal slots with truncation make the row's geometry a function of the card, not of the state's wording. |
 | Clickable card link region via a `stretched-link` anchor scoped to a positioned wrapper around the image-and-content region, with the price-refresh control lifted above the overlay. | Wrap the region in a single anchor element; or delegate a click handler for the region in a static script. | A wrapping anchor cannot contain the price-refresh form — interactive content nested in an anchor is invalid and its clicks race the navigation. A scripted click target is not a real link: no open-in-new-tab gestures, no URL preview, and no keyboard reachability of its own. The stretched link keeps genuine anchor semantics while the wrapper scopes its reach to exactly the region above the footer. |

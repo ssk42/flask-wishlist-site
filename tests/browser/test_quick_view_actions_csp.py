@@ -37,13 +37,15 @@ def csp_wishlist_server(live_server, browser_app):
         thread.join(timeout=5)
 
 
+# @spec GIV-CLM-032: a reachable first-party origin must work without third-party assets.
+@pytest.mark.parametrize("block_external", [False, True], ids=["normal", "first-party-only"])
 @pytest.mark.parametrize(("path", "prefix"), [("/", "dashboard-item"), ("/items", "item-card")])
 @pytest.mark.parametrize(
     ("action", "server_failure"),
     [("claim", False), ("unclaim", False), ("claim", True)],
 )
 def test_quick_view_action_updates_the_current_card_and_closes(
-    page, csp_wishlist_server, browser_app, path, prefix, action, server_failure
+    page, csp_wishlist_server, browser_app, path, prefix, action, server_failure, block_external
 ):
     from models import Item, User, db
 
@@ -61,6 +63,12 @@ def test_quick_view_action_updates_the_current_card_and_closes(
         item_id = item.id
 
     origin = csp_wishlist_server.origin
+    if block_external:
+        page.route(
+            lambda url: urlsplit(url).scheme in ("http", "https")
+            and urlsplit(url).netloc != urlsplit(origin).netloc,
+            lambda route: route.abort(),
+        )
     page.goto(f"{origin}/login?next={path}")
     name = page.get_by_label("Your name")
     name.fill("CSP gift viewer")

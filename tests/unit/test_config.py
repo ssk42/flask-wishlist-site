@@ -14,8 +14,8 @@ def test_config_database_uri(monkeypatch):
 
 
 def test_production_csp_allows_icon_and_google_fonts():
-    """Production CSP must permit the bootstrap-icons (CDN) and Google Fonts
+    """Production CSP must permit the first-party Bootstrap Icons and Google Fonts
     font sources, or every 'bi' icon on the site renders as an empty box."""
     csp = ProductionConfig.SECURITY_HEADERS["Content-Security-Policy"]
-    assert "font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net" in csp
+    assert "font-src 'self' https://fonts.gstatic.com" in csp
 

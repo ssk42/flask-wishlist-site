@@ -1,7 +1,7 @@
 """Regression tests: no template may rely on inline script.
 
-The production Content-Security-Policy (script-src 'self'
-https://cdn.jsdelivr.net, no 'unsafe-inline') silently disables every
+The production Content-Security-Policy (script-src 'self',
+no 'unsafe-inline') silently disables every
 inline <script> block, inline on* event-handler attribute, and
 javascript: URL, while every other environment lets them run — so the
 failure is invisible to request/response tests. These tests scan the
