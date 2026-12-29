@@ -38,7 +38,7 @@ def test_all_gifts_controls_work_without_the_icon_stylesheet(browser, live_serve
         viewport={"width": width, "height": 844}, has_touch=width < 500, service_workers="block",
     )
     context.add_cookies([{"name": "session", "value": client.get_cookie("session").value, "url": live_server}])
-    context.route("**/bootstrap-icons@*/**", lambda route: route.abort())
+    context.route("**/static/vendor/bootstrap-icons/**", lambda route: route.abort())
     context.route(product_url, lambda route: route.fulfill(body="<title>Gift store fixture</title>", content_type="text/html"))
     try:
         page = context.new_page()

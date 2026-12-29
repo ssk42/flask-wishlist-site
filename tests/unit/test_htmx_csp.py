@@ -1,6 +1,6 @@
 """Regression tests: HTMX delivery must survive the production CSP.
 
-Production serves script-src 'self' https://cdn.jsdelivr.net with no
+Production serves script-src 'self' with no
 'unsafe-inline'. HTMX actions (claim/unclaim, split, quick view) only work
 if the library loads from an allowed origin and the CSRF header wiring is
 itself CSP-compliant. These tests pin that contract against the real base

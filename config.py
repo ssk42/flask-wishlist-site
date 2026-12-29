@@ -187,10 +187,10 @@ class ProductionConfig(Config):
     # Enforce HTTPS cookies in production
     SESSION_COOKIE_SECURE = True
 
-    # Stricter security headers for production
+    # Stricter security headers for production; GIV-CLM-032 keeps core scripts same-origin.
     SECURITY_HEADERS = {
         **Config.SECURITY_HEADERS,
-        'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net; script-src 'self' https://cdn.jsdelivr.net; img-src 'self' data: https:;",
+        'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; img-src 'self' data: https:;",
     }
 
 
