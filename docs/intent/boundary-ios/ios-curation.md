@@ -29,6 +29,12 @@ autocorrect off), price (decimal), category, priority (Picker High/Medium/Low,
 default Medium), and Options section (size, color, quantity). Save disabled when
 description empty or saving (:59). Constructs an `ItemDraft`, `await onSave(draft)`,
 dismisses on `true`. Blank strings → `nil` so PATCH stays partial.
+The form stores description, link and price text in the testable
+`ItemMetadataFormState` value. Fetch details captures an identified lookup and
+field-change revisions; only the current lookup may fill fields that are still
+empty and were not edited during the request. Any intervening link edit
+invalidates that response, even if the same link is restored. This does not
+change save eligibility, payload construction or event selection (IOS-CUR-008).
 Cascade: the form also reads the events list for an owner-only event picker (`event_id`, None = unlinked) — a one-way curation→events read, no co-ownership (IOS-EVT-012).
 
 ### `MyListViewModel` — `ios/WishlistKit/ViewModels/MyListViewModel.swift`
@@ -75,7 +81,9 @@ case-insensitive dedupe), not freeform.
 
 - `docs/intent/boundary-ios/ios-curation/ios-curation-specs.md`
 - Server mirror: `docs/intent/boundary-owner/item-curation.md`
-- Tests: `ios/WishlistKitTests/MyListViewModelTests.swift`
+- Tests: `ios/WishlistKitTests/MyListViewModelTests.swift`,
+  `ios/WishlistKitTests/ItemMetadataFormStateTests.swift`
 - Code: `ios/Wishlist/Views/MyListView.swift`, `ios/Wishlist/Views/ItemEditView.swift`,
   `ios/WishlistKit/ViewModels/MyListViewModel.swift`,
+  `ios/WishlistKit/ViewModels/ItemMetadataFormState.swift`,
   `ios/Wishlist/Theme.swift` (shared design system)

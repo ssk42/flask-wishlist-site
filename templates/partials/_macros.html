@@ -16,3 +16,18 @@
         {{- priority or 'No priority' -}}
     </span>
 {% endmacro %}
+
+{# Decorative SVGs for icon-only controls; the button or link supplies the name. #}
+{% macro gift_shortcut_icon(kind, size=16) %}
+    <svg aria-hidden="true" focusable="false" width="{{ size }}" height="{{ size }}" viewBox="0 0 16 16"
+         fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+        {% if kind == 'quick-view' %}
+        <path d="M1 8s2.5-4.5 7-4.5 7 4.5 7 4.5-2.5 4.5-7 4.5S1 8 1 8Z"/>
+        <circle cx="8" cy="8" r="2"/>
+        {% elif kind == 'visit-link' %}
+        <path d="M13.5 8.5v5h-11v-11h5m2 0h4v4m0-4-6 6"/>
+        {% elif kind == 'refresh-price' %}
+        <path d="M13 5.2a5.5 5.5 0 1 0 .4 4.9M13.2 2.7v3.4H9.8"/>
+        {% endif %}
+    </svg>
+{% endmacro %}

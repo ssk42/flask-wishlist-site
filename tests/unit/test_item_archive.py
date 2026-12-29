@@ -229,16 +229,10 @@ class TestArchivedSecondarySurfaces:
                                claimer_id=other_user)
         _archive(app, buried_id)
 
-        try:
-            response = client.get("/export_my_status_updates")
-            assert response.status_code == 200
-            descriptions = pd.read_excel(io.BytesIO(response.data))["Description"].tolist()
-            assert descriptions == ["Live claim"]
-        finally:
-            import os
-            litter = "status_updates_by_Other User.xlsx"
-            if os.path.exists(litter):
-                os.remove(litter)
+        response = client.get("/export_my_status_updates")
+        assert response.status_code == 200
+        descriptions = pd.read_excel(io.BytesIO(response.data))["Description"].tolist()
+        assert descriptions == ["Live claim"]
 
     def test_users_count_excludes_archived(self, app, client, user):
         # @spec OWN-ITEM-012
@@ -295,15 +289,10 @@ class TestArchivedSecondarySurfaces:
         hidden_id = _make_item(app, "Hidden export", user)
         _archive(app, hidden_id)
 
-        try:
-            response = client.get("/export_items")
-            assert response.status_code == 200
-            descriptions = pd.read_excel(io.BytesIO(response.data))["Description"].tolist()
-            assert descriptions == ["Live export"]
-        finally:
-            import os
-            if os.path.exists("allWishlistItems.xlsx"):
-                os.remove("allWishlistItems.xlsx")
+        response = client.get("/export_items")
+        assert response.status_code == 200
+        descriptions = pd.read_excel(io.BytesIO(response.data))["Description"].tolist()
+        assert descriptions == ["Live export"]
 
     def test_contributions_exclude_archived(self, app, client, user, other_user):
         # @spec OWN-ITEM-012

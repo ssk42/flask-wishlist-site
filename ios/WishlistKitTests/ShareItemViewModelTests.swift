@@ -34,6 +34,189 @@ final class ShareItemViewModelTests: XCTestCase {
         XCTAssertTrue(vm.canSubmit)
     }
 
+    func testPrefillKeepsEditsMadeWhileWaitingForMetadata() async {
+        // @spec IOS-SHARE-002
+        let (started, signal) = AsyncStream<Bool>.makeStream()
+        let response = DispatchSemaphore(value: 0)
+        let vm = ShareItemViewModel(client: client { _ in
+            signal.yield(true)
+            guard response.wait(timeout: .now() + 5) == .success else { return (503, "{}") }
+            return (200, #"{"title":"Fetched title","price":120.0,"image_url":"https://ex.com/t.jpg"}"#)
+        })
+
+        let lookup = Task { await vm.prefill(urlString: "https://shop.example/throw") }
+        let deadline = Task {
+            try? await Task.sleep(for: .seconds(4))
+            signal.finish()
+        }
+        var requests = started.makeAsyncIterator()
+        guard await requests.next() == true else {
+            lookup.cancel()
+            response.signal()
+            await lookup.value
+            XCTFail("The metadata request did not start")
+            return
+        }
+        deadline.cancel()
+        vm.draft.description = "My description"
+        vm.draft.price = 9.75
+        response.signal()
+        await lookup.value
+
+        XCTAssertEqual(vm.draft.description, "My description")
+        XCTAssertEqual(vm.draft.price, 9.75)
+        XCTAssertEqual(vm.draft.imageURL, "https://ex.com/t.jpg")
+        XCTAssertFalse(vm.isLoading)
+    }
+
+    func testPrefillDoesNotRefillAnExplicitlyClearedDescription() async {
+        let vm = ShareItemViewModel(client: client { _ in
+            (200, #"{"title":"Fetched title","price":120.0}"#)
+        })
+        vm.draft.description = ""
+
+        await vm.prefill(urlString: "https://shop.example/throw")
+
+        XCTAssertEqual(vm.draft.description, "")
+        XCTAssertEqual(vm.draft.price, 120)
+        XCTAssertFalse(vm.canSubmit)
+    }
+
+    // @spec IOS-SHARE-002, IOS-SHARE-003
+    func testPriceClearedDuringLookupStaysBlankInTheFormAndPayload() async {
+        let (started, signal) = AsyncStream<Bool>.makeStream()
+        let response = DispatchSemaphore(value: 0)
+        var body: [String: Any]?
+        let vm = ShareItemViewModel(client: client { req in
+            if req.httpMethod == "POST", req.url?.path == "/api/v1/items" {
+                body = Self.jsonBody(req)
+                return (201, #"{"item":{"id":7,"description":"Mine","user_id":1}}"#)
+            }
+            signal.yield(true)
+            guard response.wait(timeout: .now() + 5) == .success else { return (503, "{}") }
+            return (200, #"{"title":"Fetched","price":120.0}"#)
+        })
+        let lookup = Task { await vm.prefill(urlString: "https://shop.example/x") }
+        let deadline = Task {
+            try? await Task.sleep(for: .seconds(4))
+            signal.finish()
+        }
+        var requests = started.makeAsyncIterator()
+        guard await requests.next() == true else {
+            lookup.cancel(); response.signal(); await lookup.value
+            XCTFail("The metadata request did not start")
+            return
+        }
+        deadline.cancel()
+        vm.draft.description = "Mine"
+        vm.editPriceText("9.75")
+        vm.editPriceText("")
+        response.signal()
+        await lookup.value
+        XCTAssertEqual(vm.priceText, "")
+        XCTAssertNil(vm.draft.price)
+        let saved = await vm.submit()
+        XCTAssertTrue(saved)
+        XCTAssertNotNil(body)
+        XCTAssertNil(body?["price"], "Do not save metadata the user cleared")
+    }
+
+    // @spec IOS-SHARE-002
+    func testUntouchedPriceIsVisibleAfterMetadata() async {
+        let vm = ShareItemViewModel(client: client { _ in
+            (200, #"{"title":"Fetched","price":120.0}"#)
+        })
+        await vm.prefill(urlString: "https://shop.example/x")
+        XCTAssertEqual(vm.priceText, "120.0")
+        XCTAssertEqual(vm.draft.price, 120)
+    }
+
+    // @spec IOS-SHARE-003
+    func testSubmitUsesTappedSnapshotEvenIfMetadataArrivesBeforeRequest() async {
+        var body: [String: Any]?
+        let vm = ShareItemViewModel(client: client { req in
+            if req.httpMethod == "POST", req.url?.path == "/api/v1/items" {
+                body = Self.jsonBody(req)
+                return (201, #"{"item":{"id":7,"description":"Mine","user_id":1}}"#)
+            }
+            return (200, #"{"title":"Fetched","price":120.0}"#)
+        })
+        vm.draft.description = "Mine"
+        vm.draft.link = "https://shop.example/x"
+        let tappedDraft = vm.draft
+        await vm.prefill(urlString: "https://shop.example/x")
+        XCTAssertEqual(vm.draft.price, 120)
+        XCTAssertEqual(vm.priceText, "120.0")
+        let saved = await vm.submit(draft: tappedDraft)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(body?["description"] as? String, "Mine")
+        XCTAssertNotNil(body)
+        XCTAssertNil(body?["price"], "A late lookup cannot change the tapped draft")
+    }
+
+    // @spec IOS-SHARE-002, IOS-SHARE-004
+    func testStaleUnauthorizedDoesNotAskForLoginAfterLinkChanges() async {
+        let (started, signal) = AsyncStream<Bool>.makeStream()
+        let response = DispatchSemaphore(value: 0)
+        let vm = ShareItemViewModel(client: client { _ in
+            signal.yield(true)
+            guard response.wait(timeout: .now() + 5) == .success else { return (503, "{}") }
+            return (401, #"{"error":"unauthorized"}"#)
+        })
+        let lookup = Task { await vm.prefill(urlString: "https://shop.example/old") }
+        let deadline = Task {
+            try? await Task.sleep(for: .seconds(4))
+            signal.finish()
+        }
+        var requests = started.makeAsyncIterator()
+        guard await requests.next() == true else {
+            lookup.cancel(); response.signal(); await lookup.value
+            XCTFail("The metadata request did not start")
+            return
+        }
+        deadline.cancel()
+        vm.draft.link = "https://shop.example/new"
+        vm.draft.description = "Mine"
+        response.signal()
+        await lookup.value
+        XCTAssertEqual(vm.draft.link, "https://shop.example/new")
+        XCTAssertEqual(vm.draft.description, "Mine")
+        XCTAssertFalse(vm.needsLogin)
+        XCTAssertNil(vm.error)
+        XCTAssertFalse(vm.isLoading)
+    }
+
+    // @spec IOS-SHARE-002
+    func testCancelledLookupDoesNotPopulateDraft() async {
+        let (started, signal) = AsyncStream<Bool>.makeStream()
+        let response = DispatchSemaphore(value: 0)
+        let vm = ShareItemViewModel(client: client { _ in
+            signal.yield(true)
+            guard response.wait(timeout: .now() + 5) == .success else { return (503, "{}") }
+            return (200, #"{"title":"Fetched","price":120.0}"#)
+        })
+        let lookup = Task { await vm.prefill(urlString: "https://shop.example/x") }
+        let deadline = Task {
+            try? await Task.sleep(for: .seconds(4))
+            signal.finish()
+        }
+        var requests = started.makeAsyncIterator()
+        guard await requests.next() == true else {
+            lookup.cancel(); response.signal(); await lookup.value
+            XCTFail("The metadata request did not start")
+            return
+        }
+        deadline.cancel()
+        lookup.cancel()
+        response.signal()
+        await lookup.value
+        XCTAssertNil(vm.draft.description)
+        XCTAssertNil(vm.draft.price)
+        XCTAssertEqual(vm.priceText, "")
+        XCTAssertFalse(vm.isLoading)
+        XCTAssertNil(vm.error)
+    }
+
     func testPrefillFailureStillLeavesUsableForm() async {
         // Metadata lookup fails (site blocked it) — the link must survive so the
         // user can just type a description and save.

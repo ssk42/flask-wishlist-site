@@ -78,60 +78,40 @@ class TestPriceAsync:
 
     async def test_fetch_prices_batch_partial_failure(self):
         # @spec AUTO-PRC-001
-        """Test batch fetching with some failures."""
-        urls = [
-            "https://example.com/success",
-            "https://example.com/fail_network",
-            "https://example.com/fail_parse"
-        ]
-        
-        with patch('services.price_async._get_async_session') as mock_session_factory, \
-             patch('services.price_async._parse_content') as mock_parser, \
-             patch('services.price_cache.get_cached_response', return_value=None), \
-             patch('services.price_metrics.log_extraction_attempt'): # silence metrics
+        """Return other prices when one request fails and another has no price."""
+        ok = "https://example.invalid/fixture-price"
+        transport_error = "https://example.invalid/fixture-disconnected"
+        parse_miss = "https://example.invalid/fixture-no-price"
 
-            mock_session = AsyncMock()
-            mock_session.__aenter__.return_value = mock_session
-            mock_session.__aexit__.return_value = None
-            
-            async def get_session_stub():
-                return mock_session
-            mock_session_factory.side_effect = get_session_stub
-            
-            def get_response_ctx_factory(url, **kwargs):
-                resp = AsyncMock()
-                if "fail_network" in url:
-                    resp.status = 500
-                else:
-                    resp.status = 200
-                resp.text.return_value = "<html>Content</html>"
-                
-                ctx = AsyncMock()
-                ctx.__aenter__.return_value = resp
-                return ctx
-            
-            mock_session.get = MagicMock(side_effect=get_response_ctx_factory)
-            
-            def parse_side_effect(url, html):
-                if "success" in url:
-                    return 50.0
-                return None # Fail parse
-            mock_parser.side_effect = parse_side_effect
-            
-            results = await price_async.fetch_prices_batch(urls)
-            
-            # Results should contain URLs where price was found
-            # Failed parse returns None, Network fail returns None
-            # Our batch function returns a dict of {url: price}. 
-            # If price is None, it might still verify the key exists if we want explicit None,
-            # or it might omit. Let's check the implementation.
-            # Implementation: results[url] = price, even if None?
-            # "if isinstance(result, tuple) ... results[url] = price"
-            # Yes, internal _fetch_price_async returns None on error.
-            
-            assert results["https://example.com/success"] == 50.0
-            assert results["https://example.com/fail_network"] is None
-            assert results["https://example.com/fail_parse"] is None
+        def response_for(url, **kwargs):
+            if url == transport_error:
+                raise OSError("fixture connection closed")
+            response = AsyncMock(status=200)
+            response.text.return_value = "<html>Fixture content</html>"
+            context = AsyncMock()
+            context.__aenter__.return_value = response
+            return context
+
+        session = AsyncMock()
+        session.__aenter__.return_value = session
+        session.get = MagicMock(side_effect=response_for)
+
+        # This test exercises the standard transport/cache path only. No browser
+        # or real store is needed for any of the synthetic responses.
+        with patch("services.price_async._get_async_session", return_value=session), \
+             patch("services.price_async.BROWSER_RESCUE_ENABLED", False), \
+             patch("services.price_async.random.uniform", return_value=0), \
+             patch("services.price_async._parse_content",
+                   side_effect=lambda url, html: 50.0 if url == ok else None), \
+             patch("services.price_cache.get_cached_response", return_value=None), \
+             patch("services.price_cache.cache_response") as cache, \
+             patch("services.price_metrics.log_extraction_attempt"):
+
+            results = await price_async.fetch_prices_batch([ok, transport_error, parse_miss])
+
+        assert results == {ok: 50.0, transport_error: None, parse_miss: None}
+        cache.assert_called_once_with(ok, "<html>Fixture content</html>")
+        assert session.get.call_count == 3
 
     async def test_batch_cache_hit(self):
         # @spec AUTO-PRC-001

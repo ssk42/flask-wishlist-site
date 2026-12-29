@@ -1,19 +1,29 @@
 """The real root worker can be retired by the previously shipped script."""
+import hashlib
 from pathlib import Path
 from threading import Event
 
 from playwright.sync_api import expect
 from werkzeug.wrappers import Response
+from whitenoise import WhiteNoise
+
+from app import _worker_cache_headers
 
 ROOT_WORKER = "/wishlist-offline-worker.js"
 RETIREMENT_BYTES = (Path(__file__).resolve().parents[1] / "fixtures/wishlist-offline-retirement.js").read_bytes()
 
 
 def test_rollback_retires_the_old_root_worker_without_wiping_browser_storage(
-    browser, browser_app, live_server, monkeypatch,
+    browser, browser_app, live_server, monkeypatch, tmp_path,
 ):
     missing, rollback, stale_worker = Event(), Event(), Event()
     app_wsgi = browser_app.wsgi_app
+    retirement_root = tmp_path / "retirement"
+    retirement_root.mkdir()
+    (retirement_root / "wishlist-offline-worker.js").write_bytes(RETIREMENT_BYTES)
+    retirement_app = WhiteNoise(
+        app_wsgi, root=str(retirement_root), add_headers_function=_worker_cache_headers,
+    )
 
     def choose_image(environ, start_response):
         path = environ["PATH_INFO"]
@@ -21,7 +31,7 @@ def test_rollback_retires_the_old_root_worker_without_wiping_browser_storage(
             return Response("Missing worker", status=404)(environ, start_response)
         if rollback.is_set():
             if path == ROOT_WORKER and not stale_worker.is_set():
-                return Response(RETIREMENT_BYTES, mimetype="application/javascript")(environ, start_response)
+                return retirement_app(environ, start_response)
             if path == "/login":
                 # The retirement release registers the legacy static-scoped worker,
                 # using the same external registrar with the previous data attribute.
@@ -74,7 +84,9 @@ def test_rollback_retires_the_old_root_worker_without_wiping_browser_storage(
         missing.clear()
 
         # Rolling back the page shell does not retire a cached active worker.
-        active_bytes = page.request.get(root_url).body()
+        active_response = page.request.get(root_url)
+        active_bytes = active_response.body()
+        active_etag = active_response.headers["etag"]
         assert active_bytes and active_bytes != RETIREMENT_BYTES
         stale_worker.set()
         rollback.set()
@@ -90,6 +102,16 @@ def test_rollback_retires_the_old_root_worker_without_wiping_browser_storage(
         assert retirement.ok
         assert "javascript" in retirement.headers["content-type"]
         assert retirement.body() == RETIREMENT_BYTES
+        assert "registration.unregister()" in retirement.text()
+        assert "no-store" in retirement.headers["cache-control"]
+        assert retirement.headers["cdn-cache-control"] == "no-store"
+        retirement_tag = 'W/"sha256-' + hashlib.sha256(RETIREMENT_BYTES).hexdigest() + '"'
+        assert retirement.headers["etag"] == retirement_tag != active_etag
+        old_validator = page.request.get(root_url, headers={"If-None-Match": active_etag})
+        assert old_validator.status == 200 and old_validator.body() == RETIREMENT_BYTES
+        new_validator = page.request.get(root_url, headers={"If-None-Match": retirement_tag})
+        assert new_validator.status == 304 and not new_validator.body()
+        assert "no-store" in new_validator.headers["cache-control"]
         page.evaluate("async () => (await navigator.serviceWorker.getRegistration('/')).update()")
         page.wait_for_function(
             """async () => !(await navigator.serviceWorker.getRegistrations())

@@ -17,3 +17,4 @@
 - [x] **VW-FEED-014**: When evaluating Item split properties after ORM cleanup, the system shall preserve their existing results, including zero progress for absent or zero prices; when flushing a changed item link, the system shall preserve the price-backoff reset behavior defined by AUTO-PRC-014.
 
 - [x] **VW-FEED-015**: Status filters other than Archived shall list only other people’s gifts. Status sorting shall group the viewer’s own gifts without using their saved status. The owner’s regular requests and archived views remain available.
+- [x] **VW-FEED-016**: When an authenticated viewer downloads either Excel export, the system shall generate that workbook per request without creating a shared server-side workbook. The existing filename, columns, and item inclusion rules shall not change.
