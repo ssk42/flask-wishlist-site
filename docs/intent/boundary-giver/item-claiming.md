@@ -53,7 +53,9 @@ first-party copies of Bootstrap CSS and bundle JS, HTMX, and Bootstrap Icons
 the CSS and JS; the exact upstream assets, license files and hashes travel
 with the application. The icon font responses use the standard `font/woff` and
 `font/woff2` media types on every supported server, independent of the host
-MIME registry (including minimal Linux images). The anonymous public release
+MIME registry (including minimal Linux images and registry resets after startup).
+The application sets these standard types on its own static responses rather
+than altering the process-wide MIME registry. The anonymous public release
 check verifies the committed asset bytes, media types, integrity attributes
 and production policy before declaring the first-party delivery rollout complete.
 The same response contract is verified using the network-disabled synthetic

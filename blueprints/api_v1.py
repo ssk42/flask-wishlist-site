@@ -232,7 +232,8 @@ def list_items():
     if category:
         query = query.filter(Item.category == category)
     if q:
-        query = query.filter(Item.description.ilike(f'%{q}%'))
+        # Match the web list's literal case-insensitive description search.
+        query = query.filter(Item.description.icontains(q, autoescape=True))
 
     items = query.order_by(Item.created_at.desc(), Item.id.desc()).all()
     return jsonify({'items': [serialize_item(i, current_user) for i in items]})
