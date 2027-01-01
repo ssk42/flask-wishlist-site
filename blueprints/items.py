@@ -188,8 +188,8 @@ def items_list():
         query = query.filter(Item.event_id == event_filter)
 
     if search_query:
-        ilike_query = f"%{search_query}%"
-        query = query.filter(Item.description.ilike(ilike_query))
+        # Literal substring, including percent and underscore in gift names.
+        query = query.filter(Item.description.icontains(search_query, autoescape=True))
 
     priority_order = case(
         (Item.priority == 'High', 1),
