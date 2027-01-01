@@ -10,7 +10,7 @@ Native SwiftUI client for the family wishlist, talking to the Flask
 | `WishlistKit` | Framework: models, `APIClient`, Keychain token store, view models. Everything testable lives here. |
 | `Wishlist` | The app: login + four tabs (Family, My List, Claims, Activity). |
 | `ShareExtension` | "Add to Wishlist" from Safari's share sheet. |
-| `WishlistKitTests` | Unit tests (65), all offline via a stubbed `URLProtocol`. |
+| `WishlistKitTests` | Unit tests, all offline via a stubbed `URLProtocol`. |
 
 `ios/project.yml` is the source of truth — the `.xcodeproj` is generated and
 git-ignored.
@@ -55,6 +55,24 @@ xcodebuild -project ios/Wishlist.xcodeproj -scheme Wishlist \
 Code signing is disabled **for the simulator only**
 (`CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]=NO`), so simulator builds and CI need
 no certificates. Device builds sign normally with `DEVELOPMENT_TEAM`.
+
+### Optional command-line diagnostics (when Xcode is unavailable)
+
+On a Mac with the Swift command-line tools and `sandbox-exec`, run:
+
+```sh
+python3 ios/Tools/portable-diagnostics/run.py
+```
+
+Use `--list` to see the selected test bodies or `--filter APIClientWriteTests`
+for a focused run. It compiles the actual portable WishlistKit module in Swift
+6 and adapts the existing XCTest test bodies into a temporary Swift 5
+assertion runner, executing sequentially with outbound networking denied and
+a disposable HOME. It excludes the iOS-only push authorization policy tests.
+It does not run XCTest, SwiftUI, the iOS simulator, an app/extension build,
+Keychain or push-device integration, signing, or App Store gates. A successful
+diagnostic is not a successful native release gate; the real Xcode tests and
+app build above remain required.
 
 ## Running on a physical iPhone
 
