@@ -14,7 +14,7 @@ server's `system-tasks`/notification push flow.
 - **ActivityView** (`ios/Wishlist/Views/ActivityView.swift`): lists notifications;
   unread = wlAccent dot + semibold; tap → `vm.markRead` (mark-first: the tap means
   seen, so the item is marked read even if detail navigation fails), then navigates
-  where the notification carries an item-shaped `link` (`/items/<id>` → fetch via
+  where the notification carries an item-shaped `link` (`/items/<id>` or a historical `/items#item-<id>` anchor → fetch via
   `APIClient.item(id:)` and present the `DeepLinkDetailView` cover in place, own
   items included — price-drop links usually target own items, and a tab-switch
   would lose the item context); bare/empty links stay on the list; a failed fetch

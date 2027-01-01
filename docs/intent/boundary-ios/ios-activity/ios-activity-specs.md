@@ -27,7 +27,7 @@
   the app-icon badge (capped at 99), syncing when the Activity tab loads and
   clearing it when the user taps a notification or marks all read.
 - `[x]` **IOS-ACT-011**: When the user taps a notification whose `link` is
-  item-shaped (`/items/<id>`), the system shall mark it read and present the item
+  item-shaped (`/items/<id>` or a historical `/items#item-<id>` anchor), the system shall mark it read and present the item
   detail cover in place (own items included); a bare or empty link shall mark read
   and stay on the list; a failed item fetch shall leave the notification marked
   read and surface an inline error.

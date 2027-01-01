@@ -8,6 +8,15 @@ final class ItemLinkTests: XCTestCase {
         XCTAssertEqual(ItemLink.itemID(from: "https://gifts.example/items/7"), 7)
     }
 
+    func testParsesHistoricalItemNotificationAnchors() {
+        // @spec IOS-ACT-011
+        XCTAssertEqual(ItemLink.itemID(from: "/items#item-42"), 42)
+        XCTAssertEqual(ItemLink.itemID(from: "https://gifts.stevereitz.dev/items#item-7"), 7)
+        XCTAssertNil(ItemLink.itemID(from: "/items#item-42extra"))
+        XCTAssertNil(ItemLink.itemID(from: "/events#item-42"))
+        XCTAssertNil(ItemLink.itemID(from: "/items#other-42"))
+    }
+
     func testRejectsNonItemLinks() {
         // @spec IOS-ACT-011
         XCTAssertNil(ItemLink.itemID(from: ""))

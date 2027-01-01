@@ -18,8 +18,16 @@ enum TextSearch {
 public enum ItemLink {
     public static func itemID(from link: String) -> Int? {
         let pattern = #"/items/(\d+)"#
-        guard let range = link.range(of: pattern, options: .regularExpression) else { return nil }
-        return Int(link[range].split(separator: "/").last ?? "")
+        if let range = link.range(of: pattern, options: .regularExpression) {
+            return Int(link[range].split(separator: "/").last ?? "")
+        }
+        // Older comment/split notifications used a web list anchor. Keep taps
+        // from previously delivered push payloads working after canonicalizing
+        // new and in-app links on the server.
+        guard let components = URLComponents(string: link), components.path == "/items",
+              let fragment = components.fragment,
+              fragment.range(of: #"^item-[0-9]+$"#, options: .regularExpression) != nil else { return nil }
+        return Int(fragment.dropFirst(5))
     }
 
     /// Extracts the integer event id from an "/events/7"-shaped link.
