@@ -257,6 +257,35 @@ def verify_release(request, assets):
     return {'login': 'HTTP 200, expected first-party URLs, SRI and CSP', 'assets': verified}
 
 
+def verify_candidate_assets(client, root):
+    """Verify the same response contract inside a network-disabled image.
+
+    The image-admission step verifies these files against the reviewed commit
+    before running this probe. Use only the synthetic Flask client, never the
+    public HTTPS fetcher or a production session.
+    """
+    assets = expected_assets(lambda name: (root / name).read_bytes())
+
+    def request(path):
+        if not request_path_ok(path):
+            raise VerificationError('unexpected candidate request path')
+        response = client.get(path, base_url='https://localhost',
+                              headers={'Accept-Encoding': 'identity'}, follow_redirects=False)
+        try:
+            headers = {}
+            for name, value in response.headers.to_wsgi_list():
+                name = name.lower()
+                headers[name] = ', '.join(filter(None, (headers.get(name), value)))
+            data = response.get_data()
+            if len(data) > MAX_BODY or headers.get('content-encoding', 'identity').lower() != 'identity':
+                raise VerificationError('unexpected candidate response size or encoding')
+            return Response(response.status_code, headers, data)
+        finally:
+            response.close()
+
+    return verify_release(request, assets)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, default=Path(__file__).resolve().parents[1])

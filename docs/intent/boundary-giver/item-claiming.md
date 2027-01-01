@@ -55,7 +55,10 @@ with the application. The icon font responses use the standard `font/woff` and
 `font/woff2` media types on every supported server, independent of the host
 MIME registry (including minimal Linux images). The anonymous public release
 check verifies the committed asset bytes, media types, integrity attributes
-and production policy before declaring the first-party delivery rollout complete. The site can use the existing optional Google Fonts
+and production policy before declaring the first-party delivery rollout complete.
+The same response contract is verified using the network-disabled synthetic
+production startup probe in each checked image, before migration or service
+replacement. The helper itself is included in the exact image source manifest. The site can use the existing optional Google Fonts
 when those are available, but core gift actions do not depend on access to
 a third-party static asset host while the application origin is reachable.
 An external static script reads the

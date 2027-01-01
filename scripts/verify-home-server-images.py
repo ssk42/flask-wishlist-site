@@ -15,7 +15,7 @@ SERVICES = ("flask_app", "celery_worker", "beat")
 TAGS = tuple(f"home-server-{service}" for service in SERVICES)
 RUNTIME_FILES = (
     "app.py", "config.py", "models.py", "extensions.py", "celery_app.py",
-    "requirements.txt",
+    "requirements.txt", "scripts/verify-public-wishlist-assets.py",
 )
 RUNTIME_DIRS = ("blueprints", "services", "templates", "static", "migrations")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -71,6 +71,7 @@ for path in root.rglob("*"):
 
 STARTUP_PROBE = """
 from pathlib import Path
+import runpy
 import signal
 signal.alarm(60)
 if Path("/tmp/wishlist-release-probe.sqlite").exists():
@@ -106,9 +107,11 @@ if app.config["SQLALCHEMY_DATABASE_URI"] != "sqlite:////tmp/wishlist-release-pro
     raise RuntimeError("unexpected synthetic database")
 with app.app_context():
     db.create_all()
-    response = app.test_client().get("/login", base_url="https://localhost")
-    if response.status_code != 200:
-        raise RuntimeError("login failed")
+    # The helper and all asset files have already passed the committed-source
+    # hash check in this immutable image. Never use the public network here.
+    root = Path.cwd()
+    verifier = runpy.run_path(str(root / "scripts/verify-public-wishlist-assets.py"))
+    verifier["verify_candidate_assets"](app.test_client(), root)
     db.session.remove()
 if not all(entry["task"] in celery_app.tasks for entry in
            celery_app.conf.beat_schedule.values()):

@@ -174,3 +174,36 @@ def test_exact_commit_read_ignores_dirty_file_and_rejects_alias(tmp_path):
     assert MODULE['committed_bytes'](tmp_path,sha,'fixture.css') == b'old'
     for bad in ['HEAD','main','bad']:
         with pytest.raises(Error): MODULE['committed_bytes'](tmp_path,bad,'fixture.css')
+
+
+# @spec GIV-CLM-032
+def test_candidate_probe_checks_actual_flask_responses_without_public_network(app, monkeypatch):
+    from config import ProductionConfig
+    monkeypatch.setitem(app.config, 'SECURITY_HEADERS', ProductionConfig.SECURITY_HEADERS)
+    def unexpected_network(*args, **kwargs):
+        pytest.fail('candidate admission must never call public HTTPS')
+    monkeypatch.setattr(MODULE['http'].client, 'HTTPSConnection', unexpected_network)
+    result = MODULE['verify_candidate_assets'](app.test_client(), SOURCE)
+    assert len(result['assets']) == 6
+    assert {r['media_type'] for r in result['assets']} >= {'text/css', 'font/woff', 'font/woff2'}
+
+
+@pytest.mark.parametrize('fault', ['mime', 'body', 'shell'])
+def test_candidate_probe_refuses_real_client_response_regression(app, monkeypatch, fault):
+    from config import ProductionConfig
+    monkeypatch.setitem(app.config, 'SECURITY_HEADERS', ProductionConfig.SECURITY_HEADERS)
+    client = app.test_client()
+    original = client.get
+    def changed(path, **kwargs):
+        response = original(path, **kwargs)
+        if fault == 'mime' and '.woff2?' in path:
+            response.headers['Content-Type'] = 'application/octet-stream'
+        elif fault == 'body' and '.woff2?' in path:
+            response.direct_passthrough = False
+            response.set_data(b'wrong bytes')
+        elif fault == 'shell' and path == '/login':
+            response.headers['Content-Security-Policy'] = "script-src 'none'"
+        return response
+    monkeypatch.setattr(client, 'get', changed)
+    with pytest.raises(Error):
+        MODULE['verify_candidate_assets'](client, SOURCE)

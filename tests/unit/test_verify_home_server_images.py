@@ -14,7 +14,7 @@ SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "verify-home-server-i
 IDS = tuple("sha256:" + str(n) * 64 for n in (1, 2, 3))
 RUNTIME = (
     "app.py", "config.py", "models.py", "extensions.py", "celery_app.py",
-    "requirements.txt", "blueprints/__init__.py", "services/module.py",
+    "requirements.txt", "scripts/verify-public-wishlist-assets.py", "blueprints/__init__.py", "services/module.py",
     "templates/login.html", "static/css/main.css", "migrations/env.py",
 )
 
@@ -132,7 +132,8 @@ elif args[:11] == ["run", "--rm", "--network", "none", "--pull", "never",
         assert "RATELIMIT_STORAGE_URI=memory://" in args
         assert "FLASK_ENV=production" in args
         assert "PRIVATE_COMPOSE_FIELD" not in " ".join(args)
-        if mode == "startup-failure":
+        assert "verify_candidate_assets" in args[-1]
+        if mode in ("startup-failure", "asset-delivery-failure"):
             sys.exit(1)
 else:
     raise RuntimeError("unexpected Docker command")
@@ -179,7 +180,7 @@ def test_shared_images_checked_once_by_id(candidate):
 
 @pytest.mark.parametrize("scenario", [
     "unexpected-mapping", "unexpected-project", "changed-mapping", "missing-image",
-    "invalid-image", "tag-changed", "hash-mismatch", "pip-failure", "startup-failure", "configured-overlay", "double-slash-overlay",
+    "invalid-image", "tag-changed", "hash-mismatch", "pip-failure", "startup-failure", "asset-delivery-failure", "configured-overlay", "double-slash-overlay",
 ])
 def test_no_receipt_after_candidate_failure(candidate, scenario):
     run, _, _ = candidate
@@ -304,3 +305,14 @@ def test_running_verification_checks_all_services_and_safe_mounts(candidate):
     assert not any(command[0] == "run" for command in commands)
     result, commands = run(running=True)
     assert result.returncode == 2 and not commands
+
+
+def test_missing_asset_verifier_is_rejected_before_image_execution(candidate):
+    run, checkout, git = candidate
+    (checkout / "scripts/verify-public-wishlist-assets.py").unlink()
+    git("add", "-u")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "missing verifier")
+    result, commands = run(pin=git("rev-parse", "HEAD"))
+    assert result.returncode == 1 and not result.stdout
+    assert "incomplete committed runtime source" in result.stderr
+    assert not any(command[0] == "run" for command in commands)
