@@ -6,7 +6,9 @@
 - `[x]` **IOS-NET-002**: When the user logs in, the system shall POST
   `{email, family_code}` to `/api/v1/auth/login` and decode the returned `{token, user}`.
 - `[x]` **IOS-NET-003**: When fetching items, the system shall include only the
-  non-nil of the `user_id`, `status`, `category`, and `q` query parameters.
+  non-nil of the `user_id`, `status`, `category`, and `q` query parameters, with
+  literal reserved characters (including `+`, `&`, `#`, `%`) and Unicode
+  encoded so the Flask server decodes each original filter value exactly.
 - `[x]` **IOS-NET-004**: The `Item` model shall make `status` and `lastUpdatedBy`
   optional, deriving `isOwn` from `status == nil`, so the viewer's own (surprise-
   protected) items expose no claim state.

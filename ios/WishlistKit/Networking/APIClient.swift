@@ -91,7 +91,12 @@ public actor APIClient {
         if let category { q.append(.init(name: "category", value: category)) }
         if let query { q.append(.init(name: "q", value: query)) }
         comps.queryItems = q.isEmpty ? nil : q
-        let path = "/api/v1/items" + (comps.query.map { "?\($0)" } ?? "")
+        // URLComponents.query is decoded: it turns an ampersand in a value
+        // into a delimiter and a hash into a fragment. Its percent-encoded
+        // query preserves those values; encode literal + for Flask's form-
+        // style query decoding, which treats an unescaped plus as a space.
+        let encodedQuery = comps.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        let path = "/api/v1/items" + (encodedQuery.map { "?\($0)" } ?? "")
         return try await (send(.get, path) as ItemsEnvelope).items
     }
 

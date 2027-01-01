@@ -21,7 +21,11 @@ decodes or throws `APIError.decoding`; `sendRaw` builds URLs with
 which percent-encodes the leading slash (APIClient.swift:124-131). Bodies are
 `JSONSerialization`-serialized with `compactMapValues { $0 }` dropping nils
 (:133-137). Bearer header added only when `authenticated && tokenProvider() != nil`
-(:139-141).
+(:139-141). Item filters use `URLComponents.percentEncodedQuery` to preserve
+reserved characters and Unicode. Literal plus signs are encoded as `%2B`
+because Flask decodes query strings using form semantics (raw `+` is a
+space). Only non-nil filters are included; the server receives the original
+category and search values, never an accidental delimiter or fragment.
 
 **Endpoint surface** (all Bearer-authenticated except `login`):
 
