@@ -33,7 +33,7 @@ The database backup is written privately to a unique file. Only a completed, non
 
 After building, before migration or service replacement, the full deploy helper verifies the three newly built image IDs, checks the committed server/runtime file hashes and rejects extra runtime files in each image, runs dependency checks and a synthetic production startup/login probe (throwaway SQLite in the candidate container, including the real Sentry SDK with a discard transport) with networking disabled. The same startup probe verifies the committed first-party browser asset helper, anonymous shell/CSP, CSS/JS/font bytes and MIME types before migration or service replacement. The background task registry must also load. It stops before migration or service replacement on missing/mismatched images, changed checkout, dependency failure, or startup failure. It rechecks the verified image IDs and the resolved Compose service mappings before migration and recreation, forbids pulls or a second build during recreation, and verifies the image IDs of the actual running containers afterward. It refuses application-tree mounts that would override the verified image content.
 
-The image admission check also rejects local environment files, application log artifacts (including rotated logs), and SQLite files, journals, sidecars and backups anywhere in the baked application tree, plus a pre-existing root instance directory. It checks only their filenames; it never reads their contents.
+The image admission check also rejects local environment files, application log artifacts (including rotated logs), and SQLite files, journals, sidecars and backups anywhere in the baked application tree, plus a pre-existing root instance directory. It checks only their filenames; it never reads their contents. The checked-in public `.env.example` remains allowed.
 
 Before a full release, compare the installed names and versions in the verified serving image and newly admitted candidate image, even if `requirements.txt` did not change. Dependency resolvers can advance transitive or open-ended packages independently. On the home server, run the read-only comparison with the two full immutable image IDs:
 
@@ -41,7 +41,7 @@ Before a full release, compare the installed names and versions in the verified 
 python3 scripts/compare-home-server-dependencies.py --before "$SERVING_IMAGE_ID" --after "$CANDIDATE_IMAGE_ID"
 ```
 
-The command runs `pip list` in temporary network-disabled containers, requires matching Linux platform, compares normalized package names, and reports added, removed and version-changed dependencies without printing any image configuration, environment values, direct URLs or application data. Review differences rather than assuming any change is harmless; a comparison is informational and does not replace candidate admission, `pip check` or normal test gates. The checked-in public `.env.example` remains allowed.
+The command runs `pip list` in temporary network-disabled containers, requires matching Linux platform, compares normalized package names, and reports added, removed and version-changed dependencies without printing any image configuration, environment values, direct URLs or application data. Review differences rather than assuming any change is harmless; a comparison is informational and does not replace candidate admission, `pip check` or normal test gates.
 
 The full deploy helper then waits for the services to start, requires an HTTP 200 from the origin login, and requires the worker to answer. It stops and reports a failure if any of those checks fail. It then checks a temporary API session via `/api/v1/me` and then revokes it. It does not fetch gift records or log the login response. Set `WISHLIST_API_SMOKE_EMAIL` in the host environment to override the existing smoke account.
 
@@ -52,6 +52,29 @@ python3 scripts/verify-public-wishlist-assets.py --commit "$CHECKED_MAIN_COMMIT"
 ```
 
 The check uses only anonymous canonical login and versioned static URLs (including both font URL queries), compares each payload with the committed manifest/bytes and requires standard media types, matching integrity attributes and the same-origin script policy. A redirect, edge challenge, stale response or MIME mismatch is a failed verification, not a pass. Exercise the exact candidate under production Gunicorn before rollout, and keep this check separate from the installed-worker retirement/activation gate.
+
+## Routine release verification
+
+1. **Use the tested commit, not just a green branch.** Match the hosted push
+   checks to the full main commit SHA. A job cancelled before running is not
+   a pass. Check the database migration job and that the WishlistKit test
+   step actually ran. A skipped full app build is not a native test result.
+2. **Review resolved dependencies before switching.** When practical, release
+   dependency changes separately from user-facing fixes. Compare the packages
+   using `scripts/compare-home-server-dependencies.py` and run
+   `python -m pip check` in the candidate. Existing unpinned or transitive dependencies can
+   change even when the new declarations are exactly as reviewed. Check the
+   image you will start, not just an older build, then confirm the installed
+   versions again after rollout.
+3. **Keep image rollback separate from database restore.** For a full
+   release, preserve the known-serving web, worker and scheduler images.
+   Confirm the backup completed and record the schema revision. Keep backup
+   contents, environment values, and account and gift records out of logs.
+4. **Confirm what actually serves.** Check the origin login, worker,
+   authenticated smoke result, serving image IDs and changed public asset
+   bytes; confirm unrelated services were not restarted. If a release
+   activates the root offline worker, verify retirement before rollout.
+   Removing the worker URL alone does not retire an installed worker.
 
 ## Facts established so far
 
