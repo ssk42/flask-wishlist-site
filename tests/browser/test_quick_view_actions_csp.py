@@ -282,3 +282,33 @@ def test_late_quick_view_action_does_not_take_over_the_new_gift(
     with browser_app.app_context():
         assert db.session.get(Item, earlier_id).status == ("Claimed" if first_succeeds else "Available")
         assert db.session.get(Item, later_id).status == "Available"
+
+
+# @spec GIV-CLM-032
+@pytest.mark.parametrize('width', [390, 1280], ids=['phone', 'desktop'])
+def test_first_party_icon_font_is_actually_loaded_without_external_hosts(page, csp_wishlist_server, width):
+    origin = csp_wishlist_server.origin
+    page.set_viewport_size({'width': width, 'height': 844})
+    page.route(
+        lambda url: urlsplit(url).scheme in ('http', 'https') and urlsplit(url).netloc != urlsplit(origin).netloc,
+        lambda route: route.abort(),
+    )
+    # The visible login smile has a private-use glyph from the bundled icon font.
+    # Waiting for the actual font response prevents a false pass from fallback text.
+    def icon_response(response):
+        path = urlsplit(response.url).path
+        return path.startswith('/static/vendor/bootstrap-icons/1.11.3/font/fonts/') and path.endswith(('.woff', '.woff2'))
+
+    with page.expect_response(icon_response, timeout=10000) as received:
+        page.goto(origin + '/login')
+        faces = page.locator('.bi-emoji-smile').evaluate('''async icon => {
+            const pseudo = getComputedStyle(icon, '::before');
+            const glyph = pseudo.content.slice(1, -1);
+            const faces = await document.fonts.load('16px bootstrap-icons', glyph);
+            return faces.map(face => ({family: face.family, status: face.status}));
+        }''')
+    response = received.value
+    suffix = urlsplit(response.url).path.rsplit('.', 1)[-1]
+    assert response.ok
+    assert response.header_value('content-type') == 'font/' + suffix
+    assert faces and all(face['status'] == 'loaded' and face['family'].strip('"\'') == 'bootstrap-icons' for face in faces)
