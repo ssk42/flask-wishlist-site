@@ -33,6 +33,31 @@ final class APIClientReadTests: XCTestCase {
         XCTAssertEqual(q["q"], "bike")
     }
 
+    // @spec IOS-NET-003
+    func testItemsPreservesLiteralCategoryAndSearchCharacters() async throws {
+        var url: URL?
+        ok(#"{"items":[]}"#) { url = $0.url }
+        let category = "Arts & Crafts + #1"
+        let search = "C++ 50% #gift = café & tea"
+        _ = try await client().items(userID: 3, status: "Available", category: category, query: search)
+        let components = try XCTUnwrap(URLComponents(url: XCTUnwrap(url), resolvingAgainstBaseURL: false))
+        XCTAssertNil(components.fragment)
+        XCTAssertEqual(components.queryItems, [
+            URLQueryItem(name: "user_id", value: "3"), URLQueryItem(name: "status", value: "Available"),
+            URLQueryItem(name: "category", value: category), URLQueryItem(name: "q", value: search),
+        ])
+        let encoded = try XCTUnwrap(components.percentEncodedQuery)
+        for literal in ["%2B", "%26", "%23", "%25"] { XCTAssertTrue(encoded.contains(literal)) }
+        XCTAssertFalse(encoded.contains("+"), "Flask treats raw plus as space")
+    }
+
+    func testItemsWithNoFiltersOmitsQueryEntirely() async throws {
+        var url: URL?
+        ok(#"{"items":[]}"#) { url = $0.url }
+        _ = try await client().items()
+        XCTAssertNil(url?.query)
+    }
+
     func testNotificationsEnvelope() async throws {
         ok(#"{"notifications":[{"id":1,"message":"hi","link":"/","is_read":false,"created_at":null}],"unread_count":4}"#)
         let result = try await client().notifications()
