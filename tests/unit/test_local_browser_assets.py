@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 from urllib.parse import urljoin, urlsplit
 
+import pytest
+
 from config import ProductionConfig
 
 
@@ -118,3 +120,28 @@ def test_vendor_manifest_covers_every_byte_and_preserves_upstream_licenses(clien
         "bootstrap-icons/1.11.3/font/fonts/bootstrap-icons.woff",
         "bootstrap-icons/1.11.3/font/fonts/bootstrap-icons.woff2",
     }
+
+
+# @spec GIV-CLM-032
+@pytest.mark.parametrize('extension, media_type', [('woff', 'font/woff'), ('woff2', 'font/woff2')])
+@pytest.mark.parametrize('host_mapping', [None, 'application/octet-stream'])
+def test_icon_fonts_have_standard_mime_with_incomplete_host_registry(monkeypatch, extension, media_type, host_mapping):
+    import mimetypes
+    from app import create_app
+
+    mimetypes.init()
+    for mapping in mimetypes._db.types_map:
+        monkeypatch.delitem(mapping, '.' + extension, raising=False)
+    if host_mapping:
+        monkeypatch.setitem(mimetypes._db.types_map[True], '.' + extension, host_mapping)
+    assert mimetypes.guess_type('bootstrap-icons.' + extension)[0] == host_mapping
+    monkeypatch.setenv('FLASK_ENV', 'testing')
+    fixture = create_app()
+    path = '/static/vendor/bootstrap-icons/1.11.3/font/fonts/bootstrap-icons.' + extension
+    served = fixture.test_client().get(path + '?dd67030699838ea613ee6dbda90effa6')
+    try:
+        assert served.status_code == 200
+        assert served.mimetype == media_type
+        assert served.data == (ROOT / path.removeprefix('/static/vendor/')).read_bytes()
+    finally:
+        served.close()

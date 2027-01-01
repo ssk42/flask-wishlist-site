@@ -37,6 +37,14 @@ The image admission check also rejects local environment files, application log 
 
 The full deploy helper then waits for the services to start, requires an HTTP 200 from the origin login, and requires the worker to answer. It stops and reports a failure if any of those checks fail. It then checks a temporary API session via `/api/v1/me` and then revokes it. It does not fetch gift records or log the login response. Set `WISHLIST_API_SMOKE_EMAIL` in the host environment to override the existing smoke account.
 
+When rolling out the pinned first-party Bootstrap, HTMX and icon assets, run the read-only public asset check against the exact reviewed main SHA after the origin is updated:
+
+```sh
+python3 scripts/verify-public-wishlist-assets.py --commit "$CHECKED_MAIN_COMMIT"
+```
+
+The check uses only anonymous canonical login and versioned static URLs (including both font URL queries), compares each payload with the committed manifest/bytes and requires standard media types, matching integrity attributes and the same-origin script policy. A redirect, edge challenge, stale response or MIME mismatch is a failed verification, not a pass. Exercise the exact candidate under production Gunicorn before rollout, and keep this check separate from the installed-worker retirement/activation gate.
+
 ## Facts established so far
 
 | | |

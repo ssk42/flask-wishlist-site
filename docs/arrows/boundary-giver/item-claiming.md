@@ -16,5 +16,5 @@ status: OK
 ## First-party core asset delivery
 
 - **Requirement**: GIV-CLM-032 (alongside GIV-CLM-018 and GIV-CLM-019).
-- **Tests**: `tests/unit/test_local_browser_assets.py`, `tests/browser/test_quick_view_actions_csp.py` with all off-origin requests blocked.
-- **Code**: `templates/base.html`, `config.py`, versioned `static/vendor/` files and integrity manifest.
+- **Tests**: `tests/unit/test_local_browser_assets.py`, `tests/browser/test_quick_view_actions_csp.py` with all off-origin requests blocked, and `tests/unit/test_verify_public_wishlist_assets.py` for exact public delivery.
+- **Code**: `templates/base.html`, `config.py`, `app.py`, `scripts/verify-public-wishlist-assets.py`, versioned `static/vendor/` files and integrity manifest.

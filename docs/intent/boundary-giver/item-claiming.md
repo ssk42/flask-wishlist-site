@@ -51,7 +51,11 @@ own origin, with no inline script. The base template loads version-pinned,
 first-party copies of Bootstrap CSS and bundle JS, HTMX, and Bootstrap Icons
 (with its relative font files). It retains subresource-integrity hashes on
 the CSS and JS; the exact upstream assets, license files and hashes travel
-with the application. The site can use the existing optional Google Fonts
+with the application. The icon font responses use the standard `font/woff` and
+`font/woff2` media types on every supported server, independent of the host
+MIME registry (including minimal Linux images). The anonymous public release
+check verifies the committed asset bytes, media types, integrity attributes
+and production policy before declaring the first-party delivery rollout complete. The site can use the existing optional Google Fonts
 when those are available, but core gift actions do not depend on access to
 a third-party static asset host while the application origin is reachable.
 An external static script reads the
