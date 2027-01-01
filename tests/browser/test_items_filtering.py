@@ -1,5 +1,6 @@
 """Browser tests for Items list filtering and sorting functionality."""
 import uuid
+import pytest
 from playwright.sync_api import expect
 
 
@@ -258,3 +259,26 @@ def test_filter_by_priority(page, live_server):
     # Only high priority should be visible
     expect(page.locator(f'text="{high_priority_item}"')).to_be_visible()
     expect(page.locator(f'text="{low_priority_item}"')).not_to_be_visible()
+
+
+# @spec VW-FEED-005
+@pytest.mark.parametrize('query, matching, distractor', [('%', '50% Sale', '500 Sale'), ('_', 'Size_L Shirt', 'SizeXL Shirt')])
+def test_literal_search_preserves_percent_and_underscore(page, live_server, browser_app, query, matching, distractor):
+    from models import Item, User, db
+    with browser_app.app_context():
+        owner = User(name='Literal search fixture', email='literal-search@example.invalid')
+        db.session.add(owner); db.session.flush()
+        first = Item(description=matching, user_id=owner.id); second = Item(description=distractor, user_id=owner.id)
+        db.session.add_all([first, second]); db.session.commit()
+        first_id, second_id = first.id, second.id
+    page.goto(live_server + '/login?next=/items')
+    name = page.get_by_label('Your name'); name.fill('Literal search fixture'); name.press('Enter')
+    expect(page).to_have_url(live_server + '/items')
+    page.get_by_role('searchbox', name='Search items by description').fill(query)
+    page.get_by_role('button', name='Apply').click()
+    expect(page.locator(f'#item-card-{first_id}')).to_be_visible()
+    expect(page.locator(f'#item-card-{second_id}')).to_have_count(0)
+    page.goto(live_server + '/items')
+    expect(page.get_by_role('searchbox', name='Search items by description')).to_have_value(query)
+    expect(page.locator(f'#item-card-{first_id}')).to_be_visible()
+    expect(page.locator(f'#item-card-{second_id}')).to_have_count(0)

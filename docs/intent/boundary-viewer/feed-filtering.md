@@ -51,6 +51,10 @@ all consumers without moving their business rules into this segment.
 | **[inferred]** Soft-ignore empty filter params in `has_new_filters()`. | Overwrite session with empty params if the form submits empty fields. | Allows navigating back to `/items` without accidental filter wipes if some params are dropped, while still letting explicit clears work via `?clear_filters=true`. |
 | **[inferred]** Implement surprise protection in Python memory (during `totals_dict` generation). | Implement surprise protection purely in the database query. | Filtering in memory allows fetching the required items with batched relationships, grouping them, and then conditionally tallying them based on the current user's context without complex SQL conditionals. |
 
+## Text search contract
+
+The list and API v1 `q` filter use the same case-insensitive literal description substring. Percent, underscore, slash and backslash in a gift name or search query remain ordinary characters, not SQL pattern syntax. Other filters, archive visibility and owner surprise protection remain unchanged.
+
 ## Open Questions
 - **[inferred]** What happens if a user opens multiple tabs with different filter contexts? Since filters are tied to the Flask session, changing filters in one tab will silently change the filter context for the other tab on next load.
 - **[inferred]** Should we limit the length of the search query (`q`) in the session to prevent session cookie bloat?
