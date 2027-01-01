@@ -4,9 +4,20 @@ Every Notification row in the app should be created through
 create_notification so mobile devices get a matching push.
 """
 
+import re
+
 from flask import current_app
 
 from models import db, Notification
+
+
+def notification_link(link):
+    """Canonicalize historical item anchors for web and native navigation."""
+    if isinstance(link, str):
+        match = re.fullmatch(r'/items#item-([1-9][0-9]*)', link)
+        if match:
+            return '/items/' + match.group(1)
+    return link
 
 
 def create_notification(user_id, message, link):

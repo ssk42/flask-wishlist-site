@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}Gift details · Wishlist App{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center justify-content-between mb-4">
+    <h1 class="h3 mb-0">Gift details</h1>
+    <a href="{{ url_for('items.items_list') }}" class="btn btn-outline-secondary">Back to gifts</a>
+</div>
+<div class="row justify-content-center">
+    {% include 'partials/_item_card.html' %}
+</div>
+{% endblock %}

@@ -14,6 +14,20 @@ Secret coordination allows multiple family members to organize gift purchases wh
   - Implements summary totals calculation with surprise protection (filters out the user's own claimed/purchased items).
   - Handles claiming, unclaiming, and split-gift lifecycle management.
 
+## Notification navigation and read receipt
+
+The web notification click sends the session's CSRF form token with the read
+receipt (or a keepalive POST with the CSRF header if the beacon is unavailable).
+A queued beacon leaves navigation unchanged. If a browser rejects it, an
+ordinary click waits at most 1.5 seconds for the fallback receipt; modified
+clicks retain their ordinary new-tab/window behavior, and navigation proceeds
+even when the receipt fails. Item-specific notifications use the
+canonical `/items/<id>` web/native route; existing `/items#item-<id>` links are
+normalized at presentation, without changing stored history. The detail page
+loads only the active gift, uses the same owner-masked card as the list, and
+does not overwrite the viewer's saved filters. Missing or archived items remain
+unavailable in this route; the owner's Archived view is separate.
+
 ## Decisions & Alternatives
 | Decision | Alternative Considered | Rationale |
 |----------|------------------------|-----------|

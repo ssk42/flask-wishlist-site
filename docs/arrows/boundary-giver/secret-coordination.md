@@ -19,3 +19,9 @@ status: OK
    mirroring the comment-notification pattern. The split-completion TODO is gone.
 2. **Ordering is tested** — `/notifications` renders newest-first (GIV-SEC-005),
    verified with explicit timestamps.
+
+## Notification navigation and receipt
+
+- **Requirements**: GIV-SEC-003, GIV-SEC-004, GIV-SEC-006.
+- **Tests**: `tests/unit/test_notification_item_navigation.py`, `tests/browser/test_notifications_flow.py`.
+- **Code**: notification serialization and presentation, canonical active-item route, external `notifications.js` receipt.

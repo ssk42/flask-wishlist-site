@@ -10,7 +10,7 @@
         {% if notifications %}
         <div class="list-group shadow-sm">
             {% for notif in notifications %}
-            <a href="{{ notif.link }}"
+            <a href="{{ notification_link(notif.link) }}"
                 class="list-group-item list-group-item-action d-flex align-items-center justify-content-between p-3 {{ 'bg-light' if not notif.is_read else '' }}"
                 data-mark-read-url="{{ url_for('social.mark_notification_read', notif_id=notif.id) }}">
                 <div>

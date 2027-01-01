@@ -54,10 +54,11 @@ def serialize_event(event, item_count=None):
 
 
 def serialize_notification(notification):
+    from services.notification_service import notification_link
     return {
         'id': notification.id,
         'message': notification.message,
-        'link': notification.link,
+        'link': notification_link(notification.link),
         'is_read': notification.is_read,
         'created_at': notification.created_at.isoformat() if notification.created_at else None,
     }

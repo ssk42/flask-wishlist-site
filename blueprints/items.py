@@ -91,7 +91,8 @@ def _item_card_response(item, message, category):
         flash_html = render_template('partials/_flash_messages.html')
         html = card_html + flash_html
     else:
-        html = render_template('partials/_item_card.html', item=item, default_image_url=DEFAULT_IMAGE_URL)
+        html = render_template('partials/_item_card.html', item=item, default_image_url=DEFAULT_IMAGE_URL,
+                               detail_page=request.args.get('context') == 'detail')
     if request.args.get('source') == 'quick-view':
         return html, 200, {'X-Wishlist-Quick-View-Result': 'updated'}
     return html
@@ -284,6 +285,18 @@ def items_list():
         sort_options=sort_options,
         default_image_url=DEFAULT_IMAGE_URL
     )
+
+
+@bp.route('/items/<int:item_id>')
+@login_required
+def item_detail_page(item_id):
+    # @spec GIV-SEC-006, OWN-ITEM-012: notification links open the active
+    # item using the owner-masked card, without changing saved list filters.
+    item = _get_item_or_404(item_id)
+    if item.archived_at is not None:
+        abort(404)
+    return render_template('item_detail_page.html', item=item,
+                           default_image_url=DEFAULT_IMAGE_URL, detail_page=True)
 
 
 @bp.route('/submit_item', methods=['GET', 'POST'])
@@ -512,7 +525,8 @@ def get_item_modal(item_id):
     item = db.session.get(Item, item_id)
     if item is None:
         return 'Item not found', 404
-    modal_context = 'items' if request.args.get('context') == 'items' else 'dashboard'
+    requested_context = request.args.get('context')
+    modal_context = requested_context if requested_context in ('items', 'detail') else 'dashboard'
     return render_template('partials/_item_quick_view.html', item=item, modal_context=modal_context)
 
 
@@ -893,7 +907,7 @@ def complete_split(item_id):
         ).all()
     ]
     msg = f"{current_user.name} marked an item as purchased: {item.description[:30]}..."
-    link = url_for('items.items_list', _anchor=f'item-{item.id}')
+    link = url_for('items.item_detail_page', item_id=item.id)
     for recipient_id in other_contributor_ids:
         create_notification(recipient_id, msg, link)
 
