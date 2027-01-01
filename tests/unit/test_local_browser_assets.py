@@ -125,23 +125,40 @@ def test_vendor_manifest_covers_every_byte_and_preserves_upstream_licenses(clien
 # @spec GIV-CLM-032
 @pytest.mark.parametrize('extension, media_type', [('woff', 'font/woff'), ('woff2', 'font/woff2')])
 @pytest.mark.parametrize('host_mapping', [None, 'application/octet-stream'])
-def test_icon_fonts_have_standard_mime_with_incomplete_host_registry(monkeypatch, extension, media_type, host_mapping):
+def test_icon_fonts_have_standard_mime_with_incomplete_host_registry(app, monkeypatch, extension, media_type, host_mapping):
     import mimetypes
     from app import create_app
 
-    mimetypes.init()
-    for mapping in mimetypes._db.types_map:
-        monkeypatch.delitem(mapping, '.' + extension, raising=False)
+    # Simulate a missing/incorrect registry after an existing app has started,
+    # without resetting or mutating the process's actual registry for later tests.
+    isolated = mimetypes.MimeTypes(filenames=())
+    for mapping in isolated.types_map:
+        mapping.pop('.' + extension, None)
     if host_mapping:
-        monkeypatch.setitem(mimetypes._db.types_map[True], '.' + extension, host_mapping)
+        isolated.types_map[True]['.' + extension] = host_mapping
+    monkeypatch.setattr(mimetypes, '_db', isolated)
+    monkeypatch.setattr(mimetypes, 'inited', True)
     assert mimetypes.guess_type('bootstrap-icons.' + extension)[0] == host_mapping
-    monkeypatch.setenv('FLASK_ENV', 'testing')
-    fixture = create_app()
     path = '/static/vendor/bootstrap-icons/1.11.3/font/fonts/bootstrap-icons.' + extension
-    served = fixture.test_client().get(path + '?dd67030699838ea613ee6dbda90effa6')
-    try:
-        assert served.status_code == 200
-        assert served.mimetype == media_type
-        assert served.data == (ROOT / path.removeprefix('/static/vendor/')).read_bytes()
-    finally:
-        served.close()
+    monkeypatch.setenv('FLASK_ENV', 'testing')
+    for index in range(2):
+        fixture = app if index == 0 else create_app()
+        for method in ('GET', 'HEAD'):
+            served = fixture.test_client().open(path + '?dd67030699838ea613ee6dbda90effa6', method=method)
+            try:
+                assert served.status_code == 200
+                assert served.mimetype == media_type
+                if method == 'GET':
+                    assert served.data == (ROOT / path.removeprefix('/static/vendor/')).read_bytes()
+            finally:
+                served.close()
+        partial = fixture.test_client().get(path, headers={'Range': 'bytes=0-3'})
+        try:
+            assert partial.status_code == 206 and partial.mimetype == media_type
+            assert partial.data == (ROOT / path.removeprefix('/static/vendor/')).read_bytes()[:4]
+        finally:
+            partial.close()
+        missing = fixture.test_client().get(path.replace('bootstrap-icons.', 'missing.'))
+        assert missing.status_code == 404 and missing.mimetype != media_type
+    # The app's response must not rely on mutating the shared MIME registry.
+    assert mimetypes.guess_type('bootstrap-icons.' + extension)[0] == host_mapping

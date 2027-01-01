@@ -3,7 +3,6 @@
 import os
 import hashlib
 import logging
-import mimetypes
 import click
 from flask import Flask, render_template, request, jsonify
 from flask_migrate import Migrate
@@ -81,10 +80,6 @@ def create_app(config_name=None):
             environment=_app_env
         )
 
-    # @spec GIV-CLM-032: slim Linux/Python may lack standard web-font types.
-    # Flask serves the committed icon fonts under /static/ using this registry.
-    mimetypes.add_type("font/woff", ".woff")
-    mimetypes.add_type("font/woff2", ".woff2")
     app = Flask(__name__)
 
     # Setup logging
@@ -123,6 +118,15 @@ def create_app(config_name=None):
         headers = app.config.get('SECURITY_HEADERS', {})
         for header, value in headers.items():
             response.headers[header] = value
+        # @spec GIV-CLM-032: slim Linux/Python may lack standard font MIME
+        # types, and other callers can reset the process-wide MIME registry.
+        # Set the type on successful Flask static responses without mutating
+        # that registry, including HEAD and partial byte-range responses.
+        if request.endpoint == 'static' and response.status_code in (200, 206):
+            filename = (request.view_args or {}).get('filename', '')
+            suffix = filename.rsplit('.', 1)[-1].lower()
+            if suffix in ('woff', 'woff2'):
+                response.mimetype = 'font/' + suffix
         return response
 
     # Initialize extensions
