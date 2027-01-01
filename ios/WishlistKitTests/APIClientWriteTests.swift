@@ -126,6 +126,22 @@ final class APIClientWriteTests: XCTestCase {
         XCTAssertEqual(sentBody["event_id"] as? Int, 7)
     }
 
+    func testUpdateItemCanExplicitlyClearAStoredEvent() async throws {
+        // @spec IOS-EVT-012
+        var captured: URLRequest?
+        StubURLProtocol.handler = { req in
+            captured = req
+            let body = #"{"item":{"id":9,"description":"Bike","user_id":1,"event_id":null}}"#
+            return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        let item = try await client().updateItem(id: 9, ItemDraft(clearsEvent: true))
+        XCTAssertEqual(captured?.httpMethod, "PATCH")
+        let sentBody = try JSONSerialization.jsonObject(with: XCTUnwrap(captured?.httpBody)) as! [String: Any]
+        XCTAssertEqual(sentBody.count, 1)
+        XCTAssertTrue(sentBody["event_id"] is NSNull)
+        XCTAssertNil(item.eventID)
+    }
+
     func testCreateItemOmitsEventIDWhenNil() async throws {
         // @spec IOS-EVT-012
         var captured: URLRequest?
