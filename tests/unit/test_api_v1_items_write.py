@@ -1,6 +1,8 @@
 """Tests for API v1 write endpoints: item CRUD and claim actions."""
 
-from models import db, Item
+from datetime import date
+
+from models import db, Event, Item
 
 
 def _auth(client, email="test@example.com"):
@@ -59,6 +61,27 @@ def test_patch_preserves_untouched_priority(app, client, user):
     with app.app_context():
         from models import db, Item
         assert db.session.get(Item, item_id).priority is None
+
+
+# @spec IOS-EVT-012
+def test_patch_omitted_event_preserves_it_but_explicit_null_removes_it(app, client, user):
+    with app.app_context():
+        event = Event(name="Fixture event", date=date.today(), created_by_id=user)
+        db.session.add(event)
+        db.session.commit()
+        event_id = event.id
+    item_id = _make_item(app, user, event_id=event_id)
+    headers = _auth(client)
+    edited = client.patch(f"/api/v1/items/{item_id}", headers=headers, json={"description": "Edited"})
+    assert edited.status_code == 200
+    assert edited.get_json()["item"]["event_id"] == event_id
+    unlinked = client.patch(f"/api/v1/items/{item_id}", headers=headers, json={"event_id": None})
+    assert unlinked.status_code == 200
+    assert unlinked.get_json()["item"]["event_id"] is None
+    with app.app_context():
+        item = db.session.get(Item, item_id)
+        assert item.event_id is None
+        assert item.description == "Edited"
 
 
 def test_patch_rejects_non_owner(app, client, user, other_user):
