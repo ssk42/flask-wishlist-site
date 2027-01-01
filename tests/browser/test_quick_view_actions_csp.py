@@ -1,6 +1,6 @@
 """Quick View claim actions work on both pages with the production CSP."""
 
-from threading import Thread
+from threading import Event, Thread
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -15,6 +15,12 @@ from config import ProductionConfig
 @pytest.fixture
 def csp_wishlist_server(live_server, browser_app):
     failing_posts = set()
+    held_posts = {}
+
+    def hold_post(path):
+        received, release = Event(), Event()
+        held_posts[path] = received, release
+        return received, release
 
     def with_production_csp(environ, start_response):
         def start(status, headers, exc_info=None):
@@ -22,16 +28,25 @@ def csp_wishlist_server(live_server, browser_app):
             headers.append(("Content-Security-Policy", ProductionConfig.SECURITY_HEADERS["Content-Security-Policy"]))
             return start_response(status, headers, exc_info)
 
-        if environ["REQUEST_METHOD"] == "POST" and environ["PATH_INFO"] in failing_posts:
-            return Response("Test service unavailable", status=503)(environ, start)
+        if environ["REQUEST_METHOD"] == "POST":
+            path = environ["PATH_INFO"]
+            if path in held_posts:
+                received, release = held_posts[path]
+                received.set()
+                if not release.wait(timeout=15):
+                    return Response("Test request gate timed out", status=504)(environ, start)
+            if path in failing_posts:
+                return Response("Test service unavailable", status=503)(environ, start)
         return browser_app(environ, start)
 
     server = make_server("127.0.0.1", 0, with_production_csp, threaded=True)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield SimpleNamespace(origin=f"http://127.0.0.1:{server.server_port}", failing_posts=failing_posts)
+        yield SimpleNamespace(origin=f"http://127.0.0.1:{server.server_port}", failing_posts=failing_posts, hold_post=hold_post)
     finally:
+        for _, release in held_posts.values():
+            release.set()
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
@@ -235,8 +250,9 @@ def test_late_quick_view_action_does_not_take_over_the_new_gift(
     submitted = f"{origin}/claim_item/{earlier_id}"
     if not first_succeeds:
         csp_wishlist_server.failing_posts.add(f"/claim_item/{earlier_id}")
-    held = []
-    page.route(f"{submitted}*", lambda route: held.append(route))
+    # Pause the real server request, not Playwright routing: a controlling
+    # service worker can bypass page.route on WebKit even for pass-through POSTs.
+    post_arrived, release_post = csp_wishlist_server.hold_post(f"/claim_item/{earlier_id}")
     # A matching URL can be observed before the dashboard HTML is parsed.
     dialog.evaluate("""modal => {
         let shown = 0;
@@ -256,7 +272,7 @@ def test_late_quick_view_action_does_not_take_over_the_new_gift(
     }""")
     with page.expect_request(lambda request: request.url.startswith(submitted) and request.method == "POST"):
         earlier_claim.click()
-    assert len(held) == 1
+    assert post_arrived.wait(timeout=5), "the real POST did not reach the server gate"
     dialog.get_by_role("button", name="Close", exact=True).first.click()
     expect(dialog).not_to_be_visible()
     later_card.get_by_title("Quick View").click()
@@ -269,7 +285,7 @@ def test_late_quick_view_action_does_not_take_over_the_new_gift(
     with page.expect_response(
         lambda response: response.url.startswith(submitted) and response.request.method == "POST"
     ) as completed:
-        held.pop().continue_()
+        release_post.set()
     assert completed.value.status == (200 if first_succeeds else 503)
     assert completed.value.finished() is None
     expect(dialog).to_have_attribute("data-fixture-earlier-request-finished", "true")
