@@ -154,4 +154,28 @@ final class APIClientWriteTests: XCTestCase {
         let sentBody = try JSONSerialization.jsonObject(with: captured!.httpBody!) as! [String: Any]
         XCTAssertNil(sentBody["event_id"])
     }
+
+    // @spec IOS-EVT-012
+    func testEventPickerPatchDistinguishesUnchangedAssignAndClear() throws {
+        let cases: [(Int?, Int?, Int?, Bool)] = [
+            (nil, nil, nil, false), (nil, 7, 7, false), (7, 7, nil, false),
+            (7, 9, 9, false), (7, nil, nil, true),
+        ]
+        for (original, selected, expectedID, expectedClear) in cases {
+            let patch = ItemDraft.eventPatch(original: original, selected: selected)
+            XCTAssertEqual(patch.eventID, expectedID)
+            XCTAssertEqual(patch.clearsEvent, expectedClear)
+            let draft = ItemDraft(price: 12, eventID: patch.eventID, clearsEvent: patch.clearsEvent)
+            let encoded = try JSONSerialization.data(withJSONObject: draft.payload.compactMapValues { $0 })
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+            XCTAssertEqual(payload["price"] as? Double, 12)
+            if let expectedID {
+                XCTAssertEqual(payload["event_id"] as? Int, expectedID)
+            } else if expectedClear {
+                XCTAssertTrue(payload["event_id"] is NSNull)
+            } else {
+                XCTAssertNil(payload["event_id"])
+            }
+        }
+    }
 }

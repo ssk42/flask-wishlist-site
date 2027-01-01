@@ -25,7 +25,7 @@ struct ItemEditView: View {
     @State private var quantityText: String
     @State private var saving = false
     @State private var prefilling = false
-    /// None clears an existing link; an untouched empty selection is omitted.
+    /// None clears an existing link; any unchanged selection is omitted.
     /// @spec IOS-EVT-012
     @State private var eventID: Int?
 
@@ -115,12 +115,13 @@ struct ItemEditView: View {
     private func save() {
         // @spec IOS-CUR-006
         saving = true
+        let eventPatch = ItemDraft.eventPatch(original: item?.eventID, selected: eventID)
         let draft = ItemDraft(
             description: metadataForm.description,
             link: metadataForm.link.isEmpty ? nil : metadataForm.link,
             price: Double(metadataForm.priceText),
-            eventID: eventID,
-            clearsEvent: item?.eventID != nil && eventID == nil,
+            eventID: eventPatch.eventID,
+            clearsEvent: eventPatch.clearsEvent,
             category: category.isEmpty ? nil : category,
             priority: priority,
             size: size.isEmpty ? nil : size,

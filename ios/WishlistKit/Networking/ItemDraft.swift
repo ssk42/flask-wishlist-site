@@ -24,6 +24,15 @@ public struct ItemDraft: Sendable {
         self.size = size; self.color = color; self.quantity = quantity
     }
 
+    /// Translate the final picker selection into a true partial update. An
+    /// unchanged selection is omitted even when linked; otherwise a stale
+    /// edit form could undo a concurrent reassignment or fail after deletion.
+    /// @spec IOS-EVT-012
+    public static func eventPatch(original: Int?, selected: Int?) -> (eventID: Int?, clearsEvent: Bool) {
+        if original == selected { return (nil, false) }
+        return (selected, original != nil && selected == nil)
+    }
+
     /// All fields, nils included. The single place nil-dropping happens is
     /// `APIClient.sendRaw` (`compactMapValues`), so PATCH stays a true partial
     /// update without a second filter here. An explicit event removal sends
